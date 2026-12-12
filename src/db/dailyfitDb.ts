@@ -3,6 +3,7 @@ import type {
   ActivityLog,
   AiMemory,
   BodyStatusLog,
+  ChatMessage,
   DailyTask,
   FavoriteFood,
   FoodLog,
@@ -22,6 +23,7 @@ export class DailyFitDB extends Dexie {
   favoriteFoods!: EntityTable<FavoriteFood, 'id'>
   activityLogs!: EntityTable<ActivityLog, 'id'>
   bodyStatusLogs!: EntityTable<BodyStatusLog, 'id'>
+  chatMessages!: EntityTable<ChatMessage, 'id'>
 
   constructor() {
     super('DailyFitDB')
@@ -55,6 +57,19 @@ export class DailyFitDB extends Dexie {
       favoriteFoods: '++id, name, createdAt',
       activityLogs: '++id, date, createdAt',
       bodyStatusLogs: '++id, date, createdAt',
+    })
+
+    this.version(4).stores({
+      userProfile: '++id, updatedAt',
+      waterLogs: '++id, date, createdAt',
+      dailyTasks: '++id, date, completed, createdAt',
+      weightLogs: '++id, date, createdAt',
+      foodLogs: '++id, date, mealType, source, createdAt',
+      aiMemories: '++id, category, updatedAt',
+      favoriteFoods: '++id, name, createdAt',
+      activityLogs: '++id, date, createdAt',
+      bodyStatusLogs: '++id, date, createdAt',
+      chatMessages: '++id, createdAt',
     })
   }
 }
@@ -379,6 +394,19 @@ export async function addBodyStatusLog(
 
 export async function deleteBodyStatusLog(id: number): Promise<void> {
   await db.bodyStatusLogs.delete(id)
+}
+
+export async function addChatMessage(
+  message: Omit<ChatMessage, 'id' | 'createdAt'>,
+): Promise<number | undefined> {
+  return db.chatMessages.add({
+    ...message,
+    createdAt: Date.now(),
+  })
+}
+
+export async function clearChatMessages(): Promise<void> {
+  await db.chatMessages.clear()
 }
 
 // ---------- 数据导出 / 恢复 / 清空 ----------

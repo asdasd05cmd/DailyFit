@@ -24,7 +24,9 @@ function App() {
           onNavigateToNutrition={() => setActiveTab('nutrition')}
         />
       )}
-      {activeTab === 'chat' && <ChatPage />}
+      {activeTab === 'chat' && (
+        <ChatPage onNavigateToProfile={() => setActiveTab('profile')} />
+      )}
       {activeTab === 'nutrition' && <NutritionPage />}
       {activeTab === 'progress' && <ProgressPage />}
       {activeTab === 'profile' && <ProfilePage />}

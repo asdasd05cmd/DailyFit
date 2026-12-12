@@ -113,3 +113,14 @@ export interface BodyStatusLog {
   note?: string
   createdAt: number
 }
+
+export type ChatRole = 'user' | 'assistant'
+
+/** AI 营养师聊天记录 */
+export interface ChatMessage {
+  id?: number
+  role: ChatRole
+  text: string
+  imageDataUrl?: string
+  createdAt: number
+}
