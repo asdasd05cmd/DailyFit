@@ -103,10 +103,10 @@ export function Layout({ activeTab, onTabChange, children }: LayoutProps) {
         </div>
       </main>
 
-      {/* 手机端底部固定 5-Tab 导航栏 */}
+      {/* 手机端底部固定 5-Tab 导航栏（适配安全区） */}
       <nav
         aria-label="底部导航"
-        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#0D1015]/95 backdrop-blur border-t border-white/10"
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#0D1015]/95 backdrop-blur border-t border-white/10 pb-[env(safe-area-inset-bottom)]"
       >
         <div className="grid grid-cols-5 h-16">
           {NAV_ITEMS.map((item) => {
