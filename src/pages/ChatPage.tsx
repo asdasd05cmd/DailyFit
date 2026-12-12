@@ -67,16 +67,6 @@ export function ChatPage({ onNavigateToProfile }: ChatPageProps) {
     () => db.chatMessages.orderBy('createdAt').toArray(),
     [],
   )
-  const profile = useLiveQuery(() => db.userProfile.orderBy('id').first(), [])
-  const todayFoodLogs = useLiveQuery(
-    () => db.foodLogs.where('date').equals(today).toArray(),
-    [today],
-  )
-  const todayWaterLogs = useLiveQuery(
-    () => db.waterLogs.where('date').equals(today).toArray(),
-    [today],
-  )
-  const allMemories = useLiveQuery(() => db.aiMemories.toArray(), [])
 
   const [inputText, setInputText] = useState('')
   const [pendingImage, setPendingImage] =
@@ -141,16 +131,25 @@ export function ChatPage({ onNavigateToProfile }: ChatPageProps) {
         imageDataUrl: attachedImage?.dataUrl,
       })
 
+      // 发送时再按需读取今日上下文，避免保存食物/饮水时引起聊天页全量重绘
+      const [profile, todayFoodLogs, todayWaterLogs, allMemories] =
+        await Promise.all([
+          db.userProfile.orderBy('id').first(),
+          db.foodLogs.where('date').equals(today).toArray(),
+          db.waterLogs.where('date').equals(today).toArray(),
+          db.aiMemories.toArray(),
+        ])
+
       const relevantMemories = selectRelevantMemories(
         userText,
-        allMemories ?? [],
+        allMemories,
         10,
       )
 
       const systemInstruction = buildNutritionSystemInstruction({
         profile,
-        todayFoodLogs: todayFoodLogs ?? [],
-        todayWaterLogs: todayWaterLogs ?? [],
+        todayFoodLogs,
+        todayWaterLogs,
         relevantMemories,
       })
 

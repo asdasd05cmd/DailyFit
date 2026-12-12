@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   CheckCircle2,
   Dumbbell,
@@ -9,12 +9,8 @@ import {
   Utensils,
 } from 'lucide-react'
 import {
-  addActivityLog,
-  addFoodLog,
-  deleteFoodLog,
-  updateActivityLog,
-  updateChatMessage,
-  updateFoodLog,
+  saveAiActivityProposal,
+  saveAiFoodProposal,
 } from '../db/dailyfitDb'
 import type {
   AiActivityRecordProposal,
@@ -50,10 +46,18 @@ export function AiRecordCard({ message, onReanalyze }: AiRecordCardProps) {
 
   const isSavedInitial = message.savedStatus === 'saved'
   const [draft, setDraft] = useState<AiRecordProposal>(initialProposal)
+  const [optimisticSaved, setOptimisticSaved] = useState(isSavedInitial)
   const [isEditing, setIsEditing] = useState(!isSavedInitial)
   const [isSaving, setIsSaving] = useState(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
 
-  const isSaved = message.savedStatus === 'saved'
+  useEffect(() => {
+    if (message.savedStatus === 'saved') {
+      setOptimisticSaved(true)
+    }
+  }, [message.savedStatus])
+
+  const isSaved = optimisticSaved || message.savedStatus === 'saved'
 
   function updateFoodMeal(mealType: MealType) {
     if (draft.kind !== 'food') return
@@ -108,105 +112,70 @@ export function AiRecordCard({ message, onReanalyze }: AiRecordCardProps) {
 
   async function handleConfirmSave() {
     if (isSaving || message.id === undefined) return
-    setIsSaving(true)
     const today = getLocalDateString()
+    const prevSaved = isSaved
+    setSaveError(null)
 
-    try {
-      if (draft.kind === 'food') {
-        const cleanItems = draft.items
-          .map((item) => ({
-            ...item,
-            name: item.name.trim() || '未命名食物',
-          }))
-          .filter((item) => item.name.length > 0)
+    if (draft.kind === 'food') {
+      const cleanItems = draft.items
+        .map((item) => ({
+          ...item,
+          name: item.name.trim() || '未命名食物',
+        }))
+        .filter((item) => item.name.length > 0)
 
-        const normalizedDraft: AiFoodRecordProposal = {
-          ...draft,
-          items: cleanItems,
-        }
-
-        const existingIds = message.savedIds ?? []
-        const nextIds: number[] = []
-
-        // 若此前已保存过，先逐条更新已有记录，多余的删除、新增的插入
-        for (let i = 0; i < cleanItems.length; i++) {
-          const item = cleanItems[i]
-          const existingId = existingIds[i]
-          if (existingId !== undefined) {
-            await updateFoodLog(existingId, {
-              mealType: normalizedDraft.mealType,
-              name: item.name,
-              calories: item.calories,
-              proteinG: item.proteinG,
-              fatG: item.fatG,
-              carbsG: item.carbsG,
-            })
-            nextIds.push(existingId)
-          } else {
-            const newId = await addFoodLog({
-              date: today,
-              mealType: normalizedDraft.mealType,
-              name: item.name,
-              calories: item.calories,
-              proteinG: item.proteinG,
-              fatG: item.fatG,
-              carbsG: item.carbsG,
-              source: 'ai_confirmed',
-            })
-            if (newId !== undefined) nextIds.push(newId)
-          }
-        }
-
-        for (let i = cleanItems.length; i < existingIds.length; i++) {
-          await deleteFoodLog(existingIds[i])
-        }
-
-        await updateChatMessage(message.id, {
-          proposal: normalizedDraft,
-          savedStatus: 'saved',
-          savedIds: nextIds,
-        })
-        setDraft(normalizedDraft)
-        setIsEditing(false)
-      } else {
-        const normalizedDraft: AiActivityRecordProposal = {
-          ...draft,
-          typeName: draft.typeName.trim() || '日常运动',
-          durationMin: Math.max(1, draft.durationMin),
-        }
-
-        const existingId = message.savedIds?.[0]
-        const nextIds: number[] = []
-
-        if (existingId !== undefined) {
-          await updateActivityLog(existingId, {
-            typeName: normalizedDraft.typeName,
-            durationMin: normalizedDraft.durationMin,
-            caloriesBurned: normalizedDraft.caloriesBurned,
-            note: normalizedDraft.note?.trim() || undefined,
-          })
-          nextIds.push(existingId)
-        } else {
-          const newId = await addActivityLog({
-            date: today,
-            typeName: normalizedDraft.typeName,
-            durationMin: normalizedDraft.durationMin,
-            caloriesBurned: normalizedDraft.caloriesBurned,
-            note: normalizedDraft.note?.trim() || undefined,
-          })
-          if (newId !== undefined) nextIds.push(newId)
-        }
-
-        await updateChatMessage(message.id, {
-          proposal: normalizedDraft,
-          savedStatus: 'saved',
-          savedIds: nextIds,
-        })
-        setDraft(normalizedDraft)
-        setIsEditing(false)
+      const normalizedDraft: AiFoodRecordProposal = {
+        ...draft,
+        items: cleanItems,
       }
-    } finally {
-      setIsSaving(false)
+
+      // 立即乐观更新界面，实现手机端秒响应（< 50ms）
+      setDraft(normalizedDraft)
+      setOptimisticSaved(true)
+      setIsEditing(false)
+      setIsSaving(true)
+
+      try {
+        await saveAiFoodProposal(
+          message.id,
+          normalizedDraft,
+          message.savedIds ?? [],
+          today,
+        )
+      } catch {
+        setOptimisticSaved(prevSaved)
+        setIsEditing(true)
+        setSaveError('本地保存失败，请重试')
+      } finally {
+        setIsSaving(false)
+      }
+    } else {
+      const normalizedDraft: AiActivityRecordProposal = {
+        ...draft,
+        typeName: draft.typeName.trim() || '日常运动',
+        durationMin: Math.max(1, draft.durationMin),
+      }
+
+      // 立即乐观更新界面，实现手机端秒响应（< 50ms）
+      setDraft(normalizedDraft)
+      setOptimisticSaved(true)
+      setIsEditing(false)
+      setIsSaving(true)
+
+      try {
+        await saveAiActivityProposal(
+          message.id,
+          normalizedDraft,
+          message.savedIds?.[0],
+          today,
+        )
+      } catch {
+        setOptimisticSaved(prevSaved)
+        setIsEditing(true)
+        setSaveError('本地保存失败，请重试')
+      } finally {
+        setIsSaving(false)
+      }
     }
   }
 
@@ -456,6 +425,10 @@ export function AiRecordCard({ message, onReanalyze }: AiRecordCardProps) {
             {draft.caloriesBurned ? ` · ${draft.caloriesBurned} kcal` : ''}
           </span>
         </div>
+      )}
+
+      {saveError && (
+        <p className="text-xs text-red-400">{saveError}</p>
       )}
 
       {/* 底部操作按钮 */}

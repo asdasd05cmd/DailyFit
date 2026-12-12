@@ -1,6 +1,8 @@
 import Dexie, { type EntityTable } from 'dexie'
 import type {
   ActivityLog,
+  AiActivityRecordProposal,
+  AiFoodRecordProposal,
   AiMemory,
   BodyStatusLog,
   ChatMessage,
@@ -425,6 +427,132 @@ export async function updateChatMessage(
 
 export async function clearChatMessages(): Promise<void> {
   await db.chatMessages.clear()
+}
+
+/**
+ * 在单次 Dexie 事务内批量保存/更新 AI 饮食卡片记录，并用 modify() 精准更新聊天卡片状态，
+ * 避免多次串行 IndexedDB 落盘导致手机端保存缓慢。
+ */
+export async function saveAiFoodProposal(
+  messageId: number,
+  proposal: AiFoodRecordProposal,
+  existingSavedIds: number[] = [],
+  date: string = getTodayDateString(),
+): Promise<number[]> {
+  const now = Date.now()
+  return db.transaction('rw', [db.foodLogs, db.chatMessages], async () => {
+    const nextIds: number[] = []
+    const toUpdateCount = Math.min(proposal.items.length, existingSavedIds.length)
+
+    // 1. 并发更新已存在记录
+    const updatePromises: Promise<number>[] = []
+    for (let i = 0; i < toUpdateCount; i++) {
+      const item = proposal.items[i]
+      const existingId = existingSavedIds[i]
+      nextIds.push(existingId)
+      updatePromises.push(
+        db.foodLogs.update(existingId, {
+          mealType: proposal.mealType,
+          name: item.name,
+          calories: item.calories,
+          proteinG: item.proteinG,
+          fatG: item.fatG,
+          carbsG: item.carbsG,
+        }),
+      )
+    }
+
+    // 2. 批量新增多余条目
+    const toInsert = proposal.items.slice(toUpdateCount).map((item, idx) => ({
+      date,
+      mealType: proposal.mealType,
+      name: item.name,
+      calories: item.calories,
+      proteinG: item.proteinG,
+      fatG: item.fatG,
+      carbsG: item.carbsG,
+      source: 'ai_confirmed' as const,
+      createdAt: now + idx,
+    }))
+
+    // 3. 批量删除被移除的旧条目
+    const toDeleteIds = existingSavedIds.slice(proposal.items.length)
+
+    const [, insertedKeys] = await Promise.all([
+      Promise.all(updatePromises),
+      toInsert.length > 0
+        ? db.foodLogs.bulkAdd(toInsert, { allKeys: true })
+        : Promise.resolve([] as Array<number | undefined>),
+      toDeleteIds.length > 0
+        ? db.foodLogs.bulkDelete(toDeleteIds)
+        : Promise.resolve(),
+    ])
+
+    for (const key of insertedKeys) {
+      if (typeof key === 'number') {
+        nextIds.push(key)
+      }
+    }
+
+    // 4. 使用 modify() 精准更新聊天记录状态字段
+    await db.chatMessages
+      .where('id')
+      .equals(messageId)
+      .modify((msg) => {
+        msg.proposal = proposal
+        msg.savedStatus = 'saved'
+        msg.savedIds = nextIds
+      })
+
+    return nextIds
+  })
+}
+
+/**
+ * 在单次 Dexie 事务内保存/更新 AI 运动卡片记录，并用 modify() 精准更新聊天卡片状态。
+ */
+export async function saveAiActivityProposal(
+  messageId: number,
+  proposal: AiActivityRecordProposal,
+  existingSavedId?: number,
+  date: string = getTodayDateString(),
+): Promise<number[]> {
+  return db.transaction('rw', [db.activityLogs, db.chatMessages], async () => {
+    const nextIds: number[] = []
+
+    if (existingSavedId !== undefined) {
+      await db.activityLogs.update(existingSavedId, {
+        typeName: proposal.typeName,
+        durationMin: proposal.durationMin,
+        caloriesBurned: proposal.caloriesBurned,
+        note: proposal.note?.trim() || undefined,
+      })
+      nextIds.push(existingSavedId)
+    } else {
+      const newId = await db.activityLogs.add({
+        date,
+        typeName: proposal.typeName,
+        durationMin: proposal.durationMin,
+        caloriesBurned: proposal.caloriesBurned,
+        note: proposal.note?.trim() || undefined,
+        createdAt: Date.now(),
+      })
+      if (typeof newId === 'number') {
+        nextIds.push(newId)
+      }
+    }
+
+    await db.chatMessages
+      .where('id')
+      .equals(messageId)
+      .modify((msg) => {
+        msg.proposal = proposal
+        msg.savedStatus = 'saved'
+        msg.savedIds = nextIds
+      })
+
+    return nextIds
+  })
 }
 
 // ---------- 数据导出 / 恢复 / 清空 ----------
