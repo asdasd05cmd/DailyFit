@@ -7,6 +7,21 @@ interface ProxyRequest extends IncomingMessage {
   body?: unknown
 }
 
+export interface ProxyFetchResponse {
+  ok: boolean
+  status: number
+  text: () => Promise<string>
+}
+
+export type ProxyFetchFn = (
+  url: string,
+  init: {
+    method: string
+    headers: Record<string, string>
+    body: string
+  },
+) => Promise<ProxyFetchResponse>
+
 interface GeminiRequestBody {
   model?: unknown
   systemInstruction?: unknown
@@ -74,6 +89,7 @@ function getFriendlyErrorMessage(status: number, detail?: string): string {
 export async function handleGeminiProxy(
   req: ProxyRequest,
   res: ServerResponse,
+  fetchFn: ProxyFetchFn = (url, init) => fetch(url, init),
 ): Promise<void> {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST')
@@ -141,7 +157,7 @@ export async function handleGeminiProxy(
   )}:generateContent`
 
   try {
-    const upstreamRes = await fetch(endpoint, {
+    const upstreamRes = await fetchFn(endpoint, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

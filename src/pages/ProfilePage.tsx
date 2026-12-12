@@ -296,11 +296,18 @@ export function ProfilePage() {
   }
 
   async function handleTestGeminiConnection() {
+    const trimmed = geminiApiKey.trim()
+    if (trimmed) {
+      saveGeminiApiKey(trimmed)
+      setGeminiApiKey(trimmed)
+      setHasSavedKey(true)
+    }
+
     setIsTestingAi(true)
     setAiTestResult(null)
     try {
       const result = await testGeminiConnection(
-        geminiApiKey.trim() || undefined,
+        trimmed || undefined,
         geminiModel,
       )
       setAiTestResult(result)
@@ -640,7 +647,7 @@ export function ProfilePage() {
                   type={showApiKey ? 'text' : 'password'}
                   value={geminiApiKey}
                   onChange={(e) => setGeminiApiKey(e.target.value)}
-                  placeholder="粘贴你的 AIza... 密钥"
+                  placeholder="粘贴你的 Gemini API Key（支持 AQ. 或 AIza 开头）"
                   autoComplete="off"
                   className="w-full rounded-xl bg-[#090B0E] border border-white/10 pl-3.5 pr-10 py-2.5 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-[#34D399]"
                 />
