@@ -12,9 +12,15 @@ import {
   CheckCircle2,
   Database,
   Download,
+  ExternalLink,
+  Eye,
+  EyeOff,
   KeyRound,
+  Loader2,
+  PlugZap,
   Save,
   ShieldCheck,
+  Sparkles,
   Trash2,
   Upload,
   User,
@@ -30,6 +36,16 @@ import {
 } from '../db/dailyfitDb'
 import type { ActivityLevel, Gender } from '../types/dailyfit'
 import { getLocalDateString } from '../utils/date'
+import {
+  clearGeminiApiKey,
+  GEMINI_MODEL_OPTIONS,
+  getStoredGeminiApiKey,
+  getStoredGeminiModel,
+  saveGeminiApiKey,
+  saveGeminiModel,
+  testGeminiConnection,
+  type GeminiTestResult,
+} from '../utils/geminiClient'
 
 const ACTIVITY_OPTIONS: Array<{
   value: ActivityLevel
@@ -66,6 +82,20 @@ export function ProfilePage() {
   const [pendingBackup, setPendingBackup] =
     useState<DailyFitBackupPayload | null>(null)
   const [confirmClear, setConfirmClear] = useState(false)
+
+  // Gemini AI 配置状态
+  const [geminiApiKey, setGeminiApiKey] = useState(() =>
+    getStoredGeminiApiKey(),
+  )
+  const [hasSavedKey, setHasSavedKey] = useState(
+    () => getStoredGeminiApiKey().length > 0,
+  )
+  const [showApiKey, setShowApiKey] = useState(false)
+  const [geminiModel, setGeminiModel] = useState(() => getStoredGeminiModel())
+  const [isTestingAi, setIsTestingAi] = useState(false)
+  const [aiTestResult, setAiTestResult] = useState<GeminiTestResult | null>(
+    null,
+  )
 
   useEffect(() => {
     if (!profile) return
@@ -235,6 +265,48 @@ export function ProfilePage() {
     await clearAllLocalData()
     setConfirmClear(false)
     showNotice('已清空本地历史数据并恢复初始默认设置')
+  }
+
+  function handleSaveGeminiKey() {
+    const trimmed = geminiApiKey.trim()
+    if (!trimmed) {
+      setErrorMessage('请先输入 Gemini API Key 再点击保存')
+      return
+    }
+    saveGeminiApiKey(trimmed)
+    setGeminiApiKey(trimmed)
+    setHasSavedKey(true)
+    setAiTestResult(null)
+    showNotice('Gemini API Key 已保存在当前浏览器本地')
+  }
+
+  function handleClearGeminiKey() {
+    clearGeminiApiKey()
+    setGeminiApiKey('')
+    setHasSavedKey(false)
+    setAiTestResult(null)
+    showNotice('已清除本地保存的 Gemini API Key')
+  }
+
+  function handleChangeGeminiModel(nextModel: string) {
+    setGeminiModel(nextModel)
+    saveGeminiModel(nextModel)
+    setAiTestResult(null)
+    showNotice(`已切换默认 AI 模型为 ${nextModel}`)
+  }
+
+  async function handleTestGeminiConnection() {
+    setIsTestingAi(true)
+    setAiTestResult(null)
+    try {
+      const result = await testGeminiConnection(
+        geminiApiKey.trim() || undefined,
+        geminiModel,
+      )
+      setAiTestResult(result)
+    } finally {
+      setIsTestingAi(false)
+    }
   }
 
   const backupRecordCount = pendingBackup
@@ -508,6 +580,181 @@ export function ProfilePage() {
         </section>
       </form>
 
+      {/* Gemini AI 配置卡片 */}
+      <section className="rounded-2xl bg-[#14181F] border border-white/10 p-6 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#34D399]/15 text-[#34D399] border border-[#34D399]/30">
+              <Sparkles className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-semibold text-white">
+                Gemini AI 配置
+              </h2>
+              <p className="text-xs text-gray-400">
+                配置个人免费 API Key，仅保存在本机浏览器中
+              </p>
+            </div>
+          </div>
+
+          <span
+            className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-medium border ${
+              hasSavedKey
+                ? 'bg-[#34D399]/15 text-[#34D399] border-[#34D399]/30'
+                : 'bg-white/5 text-gray-400 border-white/10'
+            }`}
+          >
+            {hasSavedKey ? '已保存本地 Key' : '未配置 Key'}
+          </span>
+        </div>
+
+        <div className="rounded-xl bg-[#090B0E] border border-white/5 px-4 py-3 text-xs text-gray-300 leading-relaxed flex flex-wrap items-center justify-between gap-2">
+          <span>
+            可在 Google AI Studio 免费申请个人 API Key；密钥仅存于当前浏览器的{' '}
+            <code className="text-[#34D399]">localStorage</code>
+            ，不会写入代码仓库。
+          </span>
+          <a
+            href="https://aistudio.google.com/"
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 text-[#3B82F6] hover:text-[#60A5FA] font-medium shrink-0"
+          >
+            前往 Google AI Studio
+            <ExternalLink className="w-3.5 h-3.5" />
+          </a>
+        </div>
+
+        <div className="space-y-4">
+          <div>
+            <label
+              htmlFor="gemini-api-key"
+              className="block text-xs text-gray-400 mb-1.5"
+            >
+              Gemini API Key
+            </label>
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <div className="relative flex-1">
+                <input
+                  id="gemini-api-key"
+                  type={showApiKey ? 'text' : 'password'}
+                  value={geminiApiKey}
+                  onChange={(e) => setGeminiApiKey(e.target.value)}
+                  placeholder="粘贴你的 AIza... 密钥"
+                  autoComplete="off"
+                  className="w-full rounded-xl bg-[#090B0E] border border-white/10 pl-3.5 pr-10 py-2.5 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-[#34D399]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowApiKey((prev) => !prev)}
+                  aria-label={showApiKey ? '隐藏 API Key' : '显示 API Key'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1 text-gray-400 hover:text-white transition cursor-pointer"
+                >
+                  {showApiKey ? (
+                    <EyeOff className="w-4 h-4" />
+                  ) : (
+                    <Eye className="w-4 h-4" />
+                  )}
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleSaveGeminiKey}
+                  className="rounded-xl bg-[#34D399] hover:bg-[#10B981] text-[#090B0E] font-semibold px-4 py-2.5 text-sm transition cursor-pointer"
+                >
+                  保存 Key
+                </button>
+                <button
+                  type="button"
+                  onClick={handleClearGeminiKey}
+                  disabled={!hasSavedKey && !geminiApiKey}
+                  className="rounded-xl bg-white/5 hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed text-gray-300 border border-white/10 px-3.5 py-2.5 text-sm transition cursor-pointer"
+                >
+                  清除
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+            <div className="sm:col-span-8">
+              <label
+                htmlFor="gemini-model-select"
+                className="block text-xs text-gray-400 mb-1.5"
+              >
+                选择 Gemini 模型
+              </label>
+              <select
+                id="gemini-model-select"
+                value={geminiModel}
+                onChange={(e) => handleChangeGeminiModel(e.target.value)}
+                className="w-full rounded-xl bg-[#090B0E] border border-white/10 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#34D399]"
+              >
+                {GEMINI_MODEL_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+              <p className="text-[11px] text-gray-500 mt-1.5">
+                {
+                  GEMINI_MODEL_OPTIONS.find((opt) => opt.id === geminiModel)
+                    ?.description
+                }
+              </p>
+            </div>
+
+            <div className="sm:col-span-4">
+              <button
+                type="button"
+                onClick={() => void handleTestGeminiConnection()}
+                disabled={isTestingAi}
+                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#3B82F6]/15 hover:bg-[#3B82F6]/25 disabled:opacity-50 text-[#3B82F6] border border-[#3B82F6]/35 px-4 py-2.5 text-sm font-semibold transition cursor-pointer"
+              >
+                {isTestingAi ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    正在测试...
+                  </>
+                ) : (
+                  <>
+                    <PlugZap className="w-4 h-4" />
+                    测试 AI 连接
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+
+          {aiTestResult && (
+            <div
+              className={`rounded-xl border px-4 py-3 text-xs leading-relaxed ${
+                aiTestResult.ok
+                  ? 'bg-[#34D399]/15 border-[#34D399]/35 text-[#34D399]'
+                  : 'bg-red-500/15 border-red-500/35 text-red-300'
+              }`}
+            >
+              {aiTestResult.ok ? (
+                <div className="flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>
+                    连接成功！当前模型 <strong>{aiTestResult.model}</strong>{' '}
+                    已正常响应（回复：{aiTestResult.reply}）。
+                  </span>
+                </div>
+              ) : (
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>连接失败：{aiTestResult.error}</span>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </section>
+
       {/* 数据备份与恢复卡片 */}
       <section className="rounded-2xl bg-[#14181F] border border-white/10 p-6 space-y-4">
         <div className="flex items-center gap-2.5">
@@ -607,7 +854,7 @@ export function ProfilePage() {
           <p className="flex items-start gap-1.5 text-gray-400">
             <KeyRound className="w-3.5 h-3.5 text-[#3B82F6] shrink-0 mt-0.5" />
             <span>
-              AI 助手（Gemini API Key）本地配置入口将在下一阶段接入，密钥同样仅存于你的本机环境，绝不写死在代码里。
+              个人 Gemini API Key 仅保存在当前浏览器本地存储，并通过安全代理转发至 Google Gemini API，绝不写死在前端代码或提交到 Git 仓库。
             </span>
           </p>
         </div>

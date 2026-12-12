@@ -4,7 +4,7 @@
 
 ## 当前状态概览
 - **最近更新时间**：2026-12-12
-- **当前阶段**：第五阶段第 4 步（实时天气运动指导 + Profile 个人设置与数据备份恢复）已完成
+- **当前阶段**：第六阶段第 1 步（Gemini API 安全代理与个人 API Key 配置页）已完成
 
 ---
 
@@ -16,55 +16,38 @@
 ### 阶段 2：项目规则、交接文档与安全忽略配置
 - 写入项目协作规则 `.agents/rules/workflow.md`，创建初始 `HANDOFF.md`，并在 `.gitignore` 中补充 `.env` 及本地密钥文件忽略规则。
 
-### 第四阶段第 1 步：Dexie 本地数据库与基础读写封装
-- 安装 `dexie` 与 `dexie-react-hooks`，建立 `DailyFitDB` v1（6 张核心表）与 `ensureInitialData()` 初始化逻辑。
+### 第四阶段第 1~2 步：Dexie 本地数据库、首页仪表盘与体重趋势图
+- 建立 `DailyFitDB` v1，实现首页饮水、每日任务、体重摘要与趋势页 Recharts 体重折线图。
 
-### 第四阶段第 2 步：饮水、任务、体重接入 Dexie 与体重趋势图
-- 安装 `recharts`，新增本地时区日期工具 `src/utils/date.ts`。
-- 实现首页饮水实时增减/撤销、每日任务增删改、体重摘要与快捷记录，以及趋势页体重记录与 7天/30天 Recharts 折线图。
+### 第五阶段第 1~4 步：5 大导航、饮食管理、每周图表、运动/身体状态、天气指导与个人设置
+- 升级 `DailyFitDB` 至 `version(3)`（9 张表），完成 `Layout` 5 大导航、`NutritionPage`（饮食与常用食物收藏）、`DashboardPage` 实时营养汇总、`ProgressPage`（每周营养/饮水柱状图、运动与身体状态记录、Open-Meteo 实时天气与运动推荐打卡）以及 `ProfilePage`（个人资料、目标估算、JSON 备份恢复与清空）。
 
-### 第五阶段第 1 步：5 大响应式导航与 Nutrition 营养管理页
-- 升级 `DailyFitDB` 至 `version(2)`，新增 `favoriteFoods` 表及 5 条默认收藏食物。
-- 新建 `src/components/Layout.tsx`（电脑端左侧边栏 + 手机端底部 5-Tab 固定栏），补齐首页、AI 营养、饮食、趋势、我的 5 个入口。
-- 实现 `src/pages/NutritionPage.tsx`（日期切换、常用食物一键收藏/添加/删除、四餐分区与添加/编辑/删除食物弹窗）。
-
-### 第五阶段第 2 步：首页实时营养概览与趋势页每周营养/饮水图表
-- 首页 `DashboardPage.tsx` 新增今日热量概览、三大营养素进度条及今日饮食完成情况卡片。
-- 趋势页 `ProgressPage.tsx` 新增近 7 天每周营养总结柱状图和近 7 天饮水趋势蓝色柱状图。
-
-### 第五阶段第 3 步：运动记录与身体状态记录
-- 升级 `DailyFitDB` 至 `version(3)`，新增 `activityLogs` 和 `bodyStatusLogs` 两张表，并在趋势页实现运动记录与身体状态记录卡片。
-
-### 第五阶段第 4 步：实时天气运动指导与 Profile 个人设置
-- 新增免费免 Key 的 Open-Meteo 实时天气服务 `src/utils/weather.ts`（支持浏览器 Geolocation 定位 + Geocoding 城市搜索切换 + `localStorage` 缓存）。
-- 新增运动推荐与分步指导引擎 `src/utils/workoutAdvisor.ts`，结合天气与最新 `BodyStatusLog` 生成 2 套室内/室外运动方案，含热身/核心/拉伸/非医疗安全提示，并封装为 `src/components/WeatherWorkoutPanel.tsx` 接入趋势页（支持一键“按此方案打卡”写入 `activityLogs`）与首页精简建议条。
-- 完善 `src/pages/ProfilePage.tsx`：
-  - 个人基础资料表单（昵称、性别、年龄、身高、当前/目标体重、活动水平）与 Mifflin-St Jeor 一键估算每日营养/饮水目标。
-  - 每日热量、蛋白质、碳水、脂肪、饮水目标微调并实时写入 Dexie `userProfile`。
-  - 数据备份与恢复：支持导出全库 `.json` 备份与校验后二次确认覆盖恢复。
-  - 隐私与安全说明卡片（含未来 Gemini API Key 占位说明）及二次确认清空本地数据功能。
-- 已通过 `npm run build` 构建检查与浏览器全流程实测（零报错）。
+### 第六阶段第 1 步：Gemini API 安全代理与个人 API Key 配置页
+- 检查并完善 `.gitignore`，显式包含 `.env`、`.env.local`、`.env.*.local`，严禁任何真实密钥写入代码。
+- 新建 Vercel Serverless 代理 `api/gemini.ts`：仅接受 POST 请求，从请求头 `x-gemini-api-key` 读取密钥（支持 `process.env.GEMINI_API_KEY` 环境变量兜底），转发至 Google Gemini REST API（默认模型 `gemini-3.8-flash`），并统一映射常见错误状态码为友好中文提示。
+- 在 `vite.config.ts` 中接入 `/api/gemini` 本地开发中间件（直接复用 `api/gemini.ts` 的 `handleGeminiProxy`），本地 `npm run dev` 即可直接跑通代理。
+- 新建前端封装 `src/utils/geminiClient.ts`：管理 `localStorage` 中的 API Key 与模型选择（`gemini-3.8-flash` / `gemini-4-hydrogen` / `gemini-3.5-flash-lite`），提供 `callGemini()`、`extractGeminiText()` 与 `testGeminiConnection()`。
+- 在 `src/pages/ProfilePage.tsx` 新增“Gemini AI 配置”卡片：支持 API Key 密码框显隐切换、保存/清除、模型选择、Google AI Studio 申请引导与“测试 AI 连接”按钮。
+- 已通过 `npm run build`（含 `api/gemini.ts` 类型检查）与浏览器实测。
 
 ---
 
 ## 新增或修改的核心文件
-- `src/types/dailyfit.ts`：**修改**，在 `UserProfile` 中新增可选字段 `nickname`、`gender`、`age`、`activityLevel`。
-- `src/db/dailyfitDb.ts`：**修改**，新增 `exportAllData`、`validateBackupPayload`、`importAllData`、`clearAllLocalData` 全库备份恢复与清空方法。
-- `src/utils/weather.ts`：**新增**，Open-Meteo 实时天气查询、城市搜索、定位封装与本地缓存。
-- `src/utils/workoutAdvisor.ts`：**新增**，结合天气与身体状态的运动方案推荐与分步指导引擎。
-- `src/components/WeatherWorkoutPanel.tsx`：**新增**，天气卡片、城市搜索、2 套推荐方案（可展开指导 + 一键打卡）。
-- `src/pages/ProgressPage.tsx`：**修改**，在运动模块上方接入 `WeatherWorkoutPanel`。
-- `src/pages/DashboardPage.tsx`：**修改**，在顶部增加精简天气与今日运动推荐提示条。
-- `src/pages/ProfilePage.tsx`：**重写**，实现个人资料、目标估算保存、JSON 导出/恢复与隐私安全设置。
-- `HANDOFF.md`：**更新**，记录第五阶段第 4 步完成情况。
+- `.gitignore`：**修改**，显式补充 `.env.local` 与 `.env.*.local`。
+- `tsconfig.node.json`：**修改**，将 `api/**/*.ts` 纳入 TypeScript 类型检查。
+- `api/gemini.ts`：**新增**，Vercel Serverless Gemini 安全代理与共享 `handleGeminiProxy` 处理器。
+- `vite.config.ts`：**修改**，增加 `/api/gemini` 本地开发中间件插件。
+- `src/utils/geminiClient.ts`：**新增**，本地 API Key / 模型读写与 `callGemini()` / `testGeminiConnection()` 封装。
+- `src/pages/ProfilePage.tsx`：**修改**，新增“Gemini AI 配置”卡片并更新隐私说明文案。
+- `HANDOFF.md`：**更新**，记录第六阶段第 1 步完成情况。
 
 ---
 
 ## 数据结构变化（DailyFitDB v3）
-- 数据库保持 `version(3)`（9 张表索引不变）。
-- `userProfile` 记录扩展 4 个可选属性：`nickname?`、`gender?`、`age?`、`activityLevel?`（向后兼容旧记录）。
+- 数据库保持 `version(3)` 不变。
+- 新增 `localStorage` 配置键：`dailyfit_gemini_api_key`（个人 API Key）、`dailyfit_gemini_model`（所选模型，默认 `gemini-3.8-flash`）。
 
 ---
 
 ## 下一步待办
-- 等待用户指定下一个具体小步骤（例如：第六阶段——在 `ProfilePage` 接入本地 Gemini API Key 配置，并在 `ChatPage` 实现 AI 营养对话与食物识别入库）。
+- 等待用户指定下一个具体小步骤（例如：第六阶段第 2 步——实现 `ChatPage` AI 营养对话、饮食识别确认入库与 AI 记忆管理）。
