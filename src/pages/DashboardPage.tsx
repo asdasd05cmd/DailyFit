@@ -1,6 +1,7 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import {
+  AlertTriangle,
   ArrowRight,
   CheckCircle2,
   Circle,
@@ -9,10 +10,12 @@ import {
   Droplets,
   Flame,
   ListChecks,
+  Loader2,
   Moon,
   Plus,
   RotateCcw,
   Scale,
+  Sparkles,
   Sun,
   Trash2,
   TrendingDown,
@@ -30,8 +33,43 @@ import {
 } from '../db/dailyfitDb'
 import type { MealType } from '../types/dailyfit'
 import { getLocalDateString } from '../utils/date'
+import { callGemini, extractGeminiText } from '../utils/geminiClient'
+import {
+  getMemoryCategoryMeta,
+  selectRelevantMemories,
+} from '../utils/memoryManager'
 import { loadCachedWeather } from '../utils/weather'
 import { generateWorkoutRecommendations } from '../utils/workoutAdvisor'
+
+interface CachedDailyInsight {
+  date: string
+  text: string
+  generatedAt: number
+}
+
+const DAILY_INSIGHT_CACHE_KEY = 'dailyfit_ai_daily_insight_v1'
+
+function loadTodayCachedInsight(today: string): CachedDailyInsight | null {
+  try {
+    const raw = window.localStorage.getItem(DAILY_INSIGHT_CACHE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as CachedDailyInsight
+    if (parsed.date === today && typeof parsed.text === 'string') {
+      return parsed
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
+function saveTodayCachedInsight(insight: CachedDailyInsight): void {
+  try {
+    window.localStorage.setItem(DAILY_INSIGHT_CACHE_KEY, JSON.stringify(insight))
+  } catch {
+    // 忽略隐私模式下 localStorage 写入失败
+  }
+}
 
 interface DashboardPageProps {
   onNavigateToProgress?: () => void
@@ -76,6 +114,13 @@ export function DashboardPage({
     () => db.bodyStatusLogs.orderBy('createdAt').reverse().first(),
     [],
   )
+  const allMemories = useLiveQuery(() => db.aiMemories.toArray(), [])
+
+  const [aiInsight, setAiInsight] = useState<CachedDailyInsight | null>(() =>
+    loadTodayCachedInsight(today),
+  )
+  const [isGeneratingInsight, setIsGeneratingInsight] = useState(false)
+  const [insightError, setInsightError] = useState<string | null>(null)
 
   const cachedWeather = useMemo(() => loadCachedWeather(), [])
   const topWorkout = useMemo(
@@ -180,6 +225,129 @@ export function DashboardPage({
       ? Number((latestWeight.weightKg - previousWeight.weightKg).toFixed(1))
       : null
 
+  // 本地实时营养提醒（Balanced 适度主动原则，零 API 消耗）
+  const localReminders = useMemo(() => {
+    const tips: Array<{ level: 'good' | 'info' | 'warn'; text: string }> = []
+
+    if (nutritionStats.calories === 0) {
+      tips.push({
+        level: 'info',
+        text: '今天还没有记录饮食，点击下方任意餐次即可开始追踪今日热量与营养。',
+      })
+    } else if (isCalorieOver) {
+      tips.push({
+        level: 'warn',
+        text: `今日热量已略超出目标 ${Math.abs(calorieRemaining)} kcal，不必焦虑，下一餐可适当增加蔬菜与清淡蛋白，保持长期节奏更重要。`,
+      })
+    } else if (calorieRemaining <= 250) {
+      tips.push({
+        level: 'good',
+        text: `今日热量进度已非常接近目标（仅余 ${calorieRemaining} kcal），控制得很稳！`,
+      })
+    }
+
+    const proteinRatio =
+      nutritionStats.proteinG / Math.max(proteinTarget, 1)
+    if (nutritionStats.calories > 0 && proteinRatio < 0.5) {
+      const gap = Math.max(0, Math.round(proteinTarget - nutritionStats.proteinG))
+      tips.push({
+        level: 'info',
+        text: `今日蛋白质摄入偏低（还差约 ${gap}g），下一餐可优先补充鸡蛋、鸡胸肉、鱼虾或豆制品。`,
+      })
+    } else if (proteinRatio >= 0.9) {
+      tips.push({
+        level: 'good',
+        text: `今日蛋白质已达标 ${Math.round(proteinRatio * 100)}%，有助于保持肌肉量与饱腹感。`,
+      })
+    }
+
+    if (waterPercent >= 100) {
+      tips.push({
+        level: 'good',
+        text: `今日饮水已达成 ${waterTargetMl} ml 目标，继续保持！`,
+      })
+    } else if (waterPercent < 50) {
+      const waterGap = Math.max(0, waterTargetMl - totalWaterMl)
+      tips.push({
+        level: 'info',
+        text: `今日饮水进度 ${waterPercent}%（还差 ${waterGap} ml），记得顺手喝一杯温水。`,
+      })
+    }
+
+    return tips.slice(0, 3)
+  }, [
+    nutritionStats.calories,
+    nutritionStats.proteinG,
+    isCalorieOver,
+    calorieRemaining,
+    proteinTarget,
+    waterPercent,
+    waterTargetMl,
+    totalWaterMl,
+  ])
+
+  async function handleGenerateAiInsight() {
+    if (isGeneratingInsight) return
+    setIsGeneratingInsight(true)
+    setInsightError(null)
+
+    try {
+      const relevantMemories = selectRelevantMemories(
+        '今日营养 蛋白质 热量 饮水 饮食建议 忌口 目标',
+        allMemories ?? [],
+        8,
+      )
+
+      const memoryText =
+        relevantMemories.length > 0
+          ? relevantMemories
+              .map(
+                (m) =>
+                  `- [${getMemoryCategoryMeta(m.category).label}] ${m.content}`,
+              )
+              .join('\n')
+          : '暂无已保存的长期记忆'
+
+      const prompt = `你是 DailyFit 的友好专业 AI 营养师。请结合以下用户的今日实时数据与长期记忆，用 2-3 句自然、温和、实用的简体中文，给出今日个性化营养点评与下一餐/补水小建议（不要使用 Markdown 星号或复杂列表，直接输出通顺短句，严禁医疗诊断或极端节食建议）。
+
+用户昵称：${profile?.nickname || '朋友'}
+今日热量：已摄入 ${nutritionStats.calories} / 目标 ${calorieTarget} kcal
+三大营养素：蛋白质 ${nutritionStats.proteinG}/${proteinTarget}g、碳水 ${nutritionStats.carbsG}/${carbsTarget}g、脂肪 ${nutritionStats.fatG}/${fatTarget}g
+今日饮水：${totalWaterMl} / ${waterTargetMl} ml
+用户长期记忆：
+${memoryText}`
+
+      const response = await callGemini({
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        generationConfig: {
+          temperature: 0.6,
+          maxOutputTokens: 220,
+        },
+      })
+
+      const text = extractGeminiText(response).replace(/\*\*/g, '').trim()
+      if (!text) {
+        throw new Error('AI 未返回有效点评，请重试')
+      }
+
+      const cached: CachedDailyInsight = {
+        date: today,
+        text,
+        generatedAt: Date.now(),
+      }
+      saveTodayCachedInsight(cached)
+      setAiInsight(cached)
+    } catch (err) {
+      setInsightError(
+        err instanceof Error
+          ? err.message
+          : '生成 AI 点评失败，请检查「我的」页面中的 Gemini API Key 配置',
+      )
+    } finally {
+      setIsGeneratingInsight(false)
+    }
+  }
+
   async function handleAddWater(amountMl: number) {
     await addWaterLog(amountMl, today)
   }
@@ -262,6 +430,88 @@ export function DashboardPage({
             查看指导与打卡
             <ArrowRight className="w-3.5 h-3.5" />
           </button>
+        )}
+      </section>
+
+      {/* AI 营养提醒卡片 */}
+      <section className="rounded-2xl bg-[#14181F] border border-[#34D399]/25 p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#34D399]/15 text-[#34D399] border border-[#34D399]/30">
+              <Sparkles className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-semibold text-white">AI 营养提醒</h2>
+              <p className="text-xs text-gray-400">
+                结合今日实时进度与个人长期记忆
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void handleGenerateAiInsight()}
+            disabled={isGeneratingInsight}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#34D399]/15 hover:bg-[#34D399]/25 disabled:opacity-50 text-[#34D399] border border-[#34D399]/35 px-3.5 py-2 text-xs font-semibold transition cursor-pointer"
+          >
+            {isGeneratingInsight ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                正在生成...
+              </>
+            ) : (
+              <>
+                <Sparkles className="w-3.5 h-3.5" />
+                {aiInsight ? '重新生成 AI 点评' : '生成 AI 深度点评'}
+              </>
+            )}
+          </button>
+        </div>
+
+        {/* 本地实时温和提醒列表 */}
+        <ul className="space-y-2">
+          {localReminders.map((item, idx) => (
+            <li
+              key={idx}
+              className="flex items-start gap-2 rounded-xl bg-[#090B0E] border border-white/5 px-3.5 py-2.5 text-xs leading-relaxed text-gray-300"
+            >
+              <span
+                className={`mt-1.5 h-1.5 w-1.5 rounded-full shrink-0 ${
+                  item.level === 'good'
+                    ? 'bg-[#34D399]'
+                    : item.level === 'warn'
+                      ? 'bg-amber-400'
+                      : 'bg-[#3B82F6]'
+                }`}
+              />
+              <span>{item.text}</span>
+            </li>
+          ))}
+        </ul>
+
+        {/* 缓存的 AI 深度点评展示区 */}
+        {aiInsight && (
+          <div className="rounded-xl bg-[#34D399]/10 border border-[#34D399]/30 p-4 space-y-1.5">
+            <div className="flex items-center justify-between text-[11px] text-[#34D399]">
+              <span className="font-semibold">AI 深度点评（今日已缓存）</span>
+              <span className="opacity-80 tabular-nums">
+                {new Date(aiInsight.generatedAt).toLocaleTimeString('zh-CN', {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}
+              </span>
+            </div>
+            <p className="text-xs sm:text-sm text-gray-100 leading-relaxed">
+              {aiInsight.text}
+            </p>
+          </div>
+        )}
+
+        {insightError && (
+          <div className="flex items-start gap-2 rounded-xl bg-red-500/15 border border-red-500/30 px-3.5 py-2.5 text-xs text-red-300">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{insightError}</span>
+          </div>
         )}
       </section>
 

@@ -43,6 +43,10 @@ import {
   buildNutritionSystemInstruction,
   parseDailyFitRecordFromReply,
 } from '../utils/nutritionPrompt'
+import {
+  extractAndSaveMemories,
+  selectRelevantMemories,
+} from '../utils/memoryManager'
 
 interface ChatPageProps {
   onNavigateToProfile?: () => void
@@ -72,6 +76,7 @@ export function ChatPage({ onNavigateToProfile }: ChatPageProps) {
     () => db.waterLogs.where('date').equals(today).toArray(),
     [today],
   )
+  const allMemories = useLiveQuery(() => db.aiMemories.toArray(), [])
 
   const [inputText, setInputText] = useState('')
   const [pendingImage, setPendingImage] =
@@ -135,10 +140,17 @@ export function ChatPage({ onNavigateToProfile }: ChatPageProps) {
         imageDataUrl: attachedImage?.dataUrl,
       })
 
+      const relevantMemories = selectRelevantMemories(
+        userText,
+        allMemories ?? [],
+        10,
+      )
+
       const systemInstruction = buildNutritionSystemInstruction({
         profile,
         todayFoodLogs: todayFoodLogs ?? [],
         todayWaterLogs: todayWaterLogs ?? [],
+        relevantMemories,
       })
 
       const contents = buildGeminiContents(historyBeforeTurn, {
@@ -167,6 +179,9 @@ export function ChatPage({ onNavigateToProfile }: ChatPageProps) {
         proposal: parsed.proposal,
         savedStatus: parsed.proposal ? 'pending' : undefined,
       })
+
+      // 对话完成后在后台轻量提炼值得长期记住的习惯/偏好/目标（不阻塞主界面）
+      void extractAndSaveMemories(userText, parsed.displayText)
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : '请求 AI 失败，请检查网络或密钥设置',

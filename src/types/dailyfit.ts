@@ -68,10 +68,18 @@ export interface FoodLog {
   createdAt: number
 }
 
+export type AiMemoryCategory =
+  | 'habit'
+  | 'favorite'
+  | 'nutrition'
+  | 'goal'
+  | 'summary'
+  | 'preference'
+
 /** AI 助手长期记忆（饮食偏好、忌口、习惯等） */
 export interface AiMemory {
   id?: number
-  category: string
+  category: AiMemoryCategory | string
   content: string
   updatedAt: number
 }

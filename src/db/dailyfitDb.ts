@@ -367,6 +367,10 @@ export async function saveAiMemory(
   })
 }
 
+export async function deleteAiMemory(id: number): Promise<void> {
+  await db.aiMemories.delete(id)
+}
+
 export async function addActivityLog(
   log: Omit<ActivityLog, 'id' | 'createdAt'>,
 ): Promise<number | undefined> {

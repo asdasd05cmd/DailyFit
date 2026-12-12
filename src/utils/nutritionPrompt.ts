@@ -1,6 +1,7 @@
 import type {
   AiActivityRecordProposal,
   AiFoodRecordProposal,
+  AiMemory,
   AiRecordProposal,
   ChatMessage,
   FoodLog,
@@ -11,6 +12,7 @@ import type {
 } from '../types/dailyfit'
 import type { GeminiContent, GeminiPart } from './geminiClient'
 import { getLocalDateString } from './date'
+import { getMemoryCategoryMeta } from './memoryManager'
 
 const MAX_HISTORY_MESSAGES = 12
 const VALID_MEAL_TYPES: MealType[] = ['breakfast', 'lunch', 'dinner', 'snack']
@@ -19,6 +21,7 @@ export interface DailyContextSummary {
   profile?: UserProfile
   todayFoodLogs: FoodLog[]
   todayWaterLogs: WaterLog[]
+  relevantMemories?: AiMemory[]
 }
 
 /**
@@ -59,6 +62,16 @@ export function buildNutritionSystemInstruction(
     `今日已记录饮食：${context.todayFoodLogs.length} 条，总计约 ${Math.round(foodTotals.calories)} kcal（蛋白质 ${foodTotals.proteinG}g、碳水 ${foodTotals.carbsG}g、脂肪 ${foodTotals.fatG}g）`,
     `今日已记录饮水：${totalWaterMl} ml`,
   ].join('\n')
+
+  const memorySection =
+    context.relevantMemories && context.relevantMemories.length > 0
+      ? context.relevantMemories
+          .map(
+            (m) =>
+              `- [${getMemoryCategoryMeta(m.category).label}] ${m.content}`,
+          )
+          .join('\n')
+      : '（暂无已保存的长期记忆）'
 
   const systemText = `你是 DailyFit 的专属 AI 营养师与健康伙伴。请始终使用自然、亲切、通俗易懂的简体中文回复。
 
@@ -114,7 +127,10 @@ export function buildNutritionSystemInstruction(
 
 【用户背景与今日实时数据】
 ${profileSection}
-${todaySection}`
+${todaySection}
+
+【AI 长期记忆（仅供个性化参考，请自然融入建议）】
+${memorySection}`
 
   return {
     parts: [{ text: systemText }],

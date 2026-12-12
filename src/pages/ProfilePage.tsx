@@ -8,6 +8,7 @@ import {
 import { useLiveQuery } from 'dexie-react-hooks'
 import {
   AlertTriangle,
+  Brain,
   Calculator,
   CheckCircle2,
   Database,
@@ -17,7 +18,9 @@ import {
   EyeOff,
   KeyRound,
   Loader2,
+  Pencil,
   PlugZap,
+  Plus,
   Save,
   ShieldCheck,
   Sparkles,
@@ -28,14 +31,25 @@ import {
 import {
   clearAllLocalData,
   db,
+  deleteAiMemory,
   exportAllData,
   importAllData,
+  saveAiMemory,
   saveUserProfile,
   validateBackupPayload,
   type DailyFitBackupPayload,
 } from '../db/dailyfitDb'
-import type { ActivityLevel, Gender } from '../types/dailyfit'
+import type {
+  ActivityLevel,
+  AiMemory,
+  AiMemoryCategory,
+  Gender,
+} from '../types/dailyfit'
 import { getLocalDateString } from '../utils/date'
+import {
+  getMemoryCategoryMeta,
+  MEMORY_CATEGORIES,
+} from '../utils/memoryManager'
 import {
   clearGeminiApiKey,
   GEMINI_MODEL_OPTIONS,
@@ -60,6 +74,10 @@ const ACTIVITY_OPTIONS: Array<{
 
 export function ProfilePage() {
   const profile = useLiveQuery(() => db.userProfile.orderBy('id').first(), [])
+  const aiMemories = useLiveQuery(
+    () => db.aiMemories.orderBy('updatedAt').reverse().toArray(),
+    [],
+  )
   const fileInputRef = useRef<HTMLInputElement | null>(null)
 
   const [nickname, setNickname] = useState('')
@@ -96,6 +114,15 @@ export function ProfilePage() {
   const [aiTestResult, setAiTestResult] = useState<GeminiTestResult | null>(
     null,
   )
+
+  // AI 长期记忆管理状态
+  const [newMemoryCategory, setNewMemoryCategory] =
+    useState<AiMemoryCategory>('preference')
+  const [newMemoryContent, setNewMemoryContent] = useState('')
+  const [editingMemoryId, setEditingMemoryId] = useState<number | null>(null)
+  const [editingMemoryCategory, setEditingMemoryCategory] =
+    useState<AiMemoryCategory>('preference')
+  const [editingMemoryContent, setEditingMemoryContent] = useState('')
 
   useEffect(() => {
     if (!profile) return
@@ -316,13 +343,63 @@ export function ProfilePage() {
     }
   }
 
+  async function handleAddMemory(e: FormEvent) {
+    e.preventDefault()
+    const trimmed = newMemoryContent.trim()
+    if (!trimmed) return
+    await saveAiMemory({
+      category: newMemoryCategory,
+      content: trimmed,
+    })
+    setNewMemoryContent('')
+    showNotice('已新增一条 AI 长期记忆')
+  }
+
+  function startEditMemory(memory: AiMemory) {
+    if (memory.id === undefined) return
+    setEditingMemoryId(memory.id)
+    const meta = getMemoryCategoryMeta(memory.category)
+    setEditingMemoryCategory(meta.value)
+    setEditingMemoryContent(memory.content)
+  }
+
+  async function handleSaveMemoryEdit(id: number) {
+    const trimmed = editingMemoryContent.trim()
+    if (!trimmed) return
+    await saveAiMemory({
+      id,
+      category: editingMemoryCategory,
+      content: trimmed,
+    })
+    setEditingMemoryId(null)
+    showNotice('已更新该条 AI 长期记忆')
+  }
+
+  async function handleDeleteMemory(id: number | undefined) {
+    if (id === undefined) return
+    await deleteAiMemory(id)
+    if (editingMemoryId === id) setEditingMemoryId(null)
+    showNotice('已删除该条 AI 长期记忆')
+  }
+
+  function formatMemoryTime(ts: number): string {
+    const d = new Date(ts)
+    const yyyy = d.getFullYear()
+    const mm = String(d.getMonth() + 1).padStart(2, '0')
+    const dd = String(d.getDate()).padStart(2, '0')
+    const hh = String(d.getHours()).padStart(2, '0')
+    const min = String(d.getMinutes()).padStart(2, '0')
+    return `${yyyy}-${mm}-${dd} ${hh}:${min}`
+  }
+
   const backupRecordCount = pendingBackup
     ? pendingBackup.data.foodLogs.length +
       pendingBackup.data.waterLogs.length +
       pendingBackup.data.weightLogs.length +
       pendingBackup.data.dailyTasks.length +
       pendingBackup.data.activityLogs.length +
-      pendingBackup.data.bodyStatusLogs.length
+      pendingBackup.data.bodyStatusLogs.length +
+      pendingBackup.data.aiMemories.length
     : 0
 
   return (
@@ -760,6 +837,182 @@ export function ProfilePage() {
             </div>
           )}
         </div>
+      </section>
+
+      {/* AI 长期记忆管理面板 */}
+      <section className="rounded-2xl bg-[#14181F] border border-white/10 p-6 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#34D399]/15 text-[#34D399] border border-[#34D399]/30">
+              <Brain className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-semibold text-white">
+                AI 长期记忆管理
+              </h2>
+              <p className="text-xs text-gray-400">
+                记录你的饮食偏好、忌口与长期目标，对话时自动按相关性注入 AI 上下文
+              </p>
+            </div>
+          </div>
+
+          <span className="inline-flex items-center rounded-full bg-white/5 px-3 py-1 text-xs font-medium text-gray-300 border border-white/10 tabular-nums">
+            共 {aiMemories?.length ?? 0} 条记忆
+          </span>
+        </div>
+
+        {/* 手动新增记忆表单 */}
+        <form
+          onSubmit={(e) => void handleAddMemory(e)}
+          className="grid grid-cols-1 sm:grid-cols-12 gap-2.5"
+        >
+          <div className="sm:col-span-3">
+            <select
+              value={newMemoryCategory}
+              onChange={(e) =>
+                setNewMemoryCategory(e.target.value as AiMemoryCategory)
+              }
+              aria-label="选择记忆分类"
+              className="w-full rounded-xl bg-[#090B0E] border border-white/10 px-3 py-2.5 text-sm text-white focus:outline-none focus:border-[#34D399]"
+            >
+              {MEMORY_CATEGORIES.map((cat) => (
+                <option key={cat.value} value={cat.value}>
+                  {cat.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="sm:col-span-7">
+            <input
+              type="text"
+              value={newMemoryContent}
+              onChange={(e) => setNewMemoryContent(e.target.value)}
+              placeholder="例如：乳糖不耐受，不喝纯牛奶，偏好燕麦奶或酸奶"
+              aria-label="新增 AI 长期记忆内容"
+              className="w-full rounded-xl bg-[#090B0E] border border-white/10 px-3.5 py-2.5 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-[#34D399]"
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <button
+              type="submit"
+              className="w-full inline-flex items-center justify-center gap-1 rounded-xl bg-[#34D399] hover:bg-[#10B981] text-[#090B0E] font-semibold px-3 py-2.5 text-sm transition cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              添加
+            </button>
+          </div>
+        </form>
+
+        {/* 已有记忆列表 */}
+        {!aiMemories || aiMemories.length === 0 ? (
+          <div className="rounded-xl bg-[#090B0E] border border-dashed border-white/10 py-6 px-4 text-center text-xs text-gray-500">
+            暂无长期记忆。你可以手动添加忌口与偏好，或在「AI 营养」聊天时由 AI 自动提炼保存。
+          </div>
+        ) : (
+          <ul className="space-y-2.5">
+            {aiMemories.map((memory) => {
+              const meta = getMemoryCategoryMeta(memory.category)
+              const isEditing = editingMemoryId === memory.id
+
+              return (
+                <li
+                  key={memory.id}
+                  className="rounded-xl bg-[#090B0E] border border-white/10 p-3.5"
+                >
+                  {isEditing && memory.id !== undefined ? (
+                    <div className="space-y-2.5">
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <select
+                          value={editingMemoryCategory}
+                          onChange={(e) =>
+                            setEditingMemoryCategory(
+                              e.target.value as AiMemoryCategory,
+                            )
+                          }
+                          aria-label="编辑记忆分类"
+                          className="sm:w-36 rounded-lg bg-[#14181F] border border-white/15 px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-[#34D399]"
+                        >
+                          {MEMORY_CATEGORIES.map((cat) => (
+                            <option key={cat.value} value={cat.value}>
+                              {cat.label}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          type="text"
+                          value={editingMemoryContent}
+                          onChange={(e) =>
+                            setEditingMemoryContent(e.target.value)
+                          }
+                          aria-label="编辑记忆内容"
+                          className="flex-1 rounded-lg bg-[#14181F] border border-white/15 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-[#34D399]"
+                        />
+                      </div>
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setEditingMemoryId(null)}
+                          className="rounded-lg bg-white/5 hover:bg-white/10 text-gray-300 px-3 py-1.5 text-xs transition cursor-pointer"
+                        >
+                          取消
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            memory.id !== undefined &&
+                            void handleSaveMemoryEdit(memory.id)
+                          }
+                          className="rounded-lg bg-[#34D399] hover:bg-[#10B981] text-[#090B0E] font-semibold px-3.5 py-1.5 text-xs transition cursor-pointer"
+                        >
+                          保存修改
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium border ${meta.badgeClass}`}
+                          >
+                            {meta.label}
+                          </span>
+                          <span className="text-[11px] text-gray-500 tabular-nums">
+                            更新于 {formatMemoryTime(memory.updatedAt)}
+                          </span>
+                        </div>
+                        <p className="text-sm text-gray-200 leading-relaxed break-words">
+                          {memory.content}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => startEditMemory(memory)}
+                          aria-label="编辑记忆"
+                          className="rounded-lg p-1.5 text-gray-400 hover:text-[#3B82F6] hover:bg-[#3B82F6]/10 transition cursor-pointer"
+                          title="编辑"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteMemory(memory.id)}
+                          aria-label="删除记忆"
+                          className="rounded-lg p-1.5 text-gray-400 hover:text-red-400 hover:bg-red-500/10 transition cursor-pointer"
+                          title="删除"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        )}
       </section>
 
       {/* 数据备份与恢复卡片 */}
