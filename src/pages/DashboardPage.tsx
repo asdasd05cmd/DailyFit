@@ -1,17 +1,22 @@
-import { useState, type FormEvent } from 'react'
+import { useMemo, useState, type FormEvent } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import {
+  ArrowRight,
   CheckCircle2,
   Circle,
+  Coffee,
   Droplets,
+  Flame,
+  ListChecks,
+  Moon,
   Plus,
   RotateCcw,
   Scale,
+  Sun,
   Trash2,
   TrendingDown,
   TrendingUp,
-  ArrowRight,
-  ListChecks,
+  Utensils,
 } from 'lucide-react'
 import {
   addDailyTask,
@@ -22,16 +27,36 @@ import {
   undoLastWaterLog,
   upsertWeightLogByDate,
 } from '../db/dailyfitDb'
+import type { MealType } from '../types/dailyfit'
 import { getLocalDateString } from '../utils/date'
 
 interface DashboardPageProps {
   onNavigateToProgress?: () => void
+  onNavigateToNutrition?: () => void
 }
 
-export function DashboardPage({ onNavigateToProgress }: DashboardPageProps) {
+const MEAL_META: Array<{
+  type: MealType
+  label: string
+  icon: typeof Sun
+}> = [
+  { type: 'breakfast', label: '早餐', icon: Coffee },
+  { type: 'lunch', label: '午餐', icon: Sun },
+  { type: 'dinner', label: '晚餐', icon: Moon },
+  { type: 'snack', label: '加餐', icon: Utensils },
+]
+
+export function DashboardPage({
+  onNavigateToProgress,
+  onNavigateToNutrition,
+}: DashboardPageProps) {
   const today = getLocalDateString()
 
   const profile = useLiveQuery(() => db.userProfile.orderBy('id').first(), [])
+  const todayFoodLogs = useLiveQuery(
+    () => db.foodLogs.where('date').equals(today).toArray(),
+    [today],
+  )
   const todayWaterLogs = useLiveQuery(
     () => db.waterLogs.where('date').equals(today).sortBy('createdAt'),
     [today],
@@ -50,6 +75,76 @@ export function DashboardPage({ onNavigateToProgress }: DashboardPageProps) {
   const [showQuickWeightForm, setShowQuickWeightForm] = useState(false)
   const [weightMessage, setWeightMessage] = useState<string | null>(null)
 
+  // 今日营养统计
+  const calorieTarget = profile?.dailyCalorieTarget ?? 2000
+  const proteinTarget = profile?.dailyProteinTargetG ?? 130
+  const carbsTarget = profile?.dailyCarbsTargetG ?? 225
+  const fatTarget = profile?.dailyFatTargetG ?? 65
+
+  const nutritionStats = useMemo(() => {
+    const logs = todayFoodLogs ?? []
+    const mealTotals: Record<MealType, { count: number; calories: number }> = {
+      breakfast: { count: 0, calories: 0 },
+      lunch: { count: 0, calories: 0 },
+      dinner: { count: 0, calories: 0 },
+      snack: { count: 0, calories: 0 },
+    }
+
+    let calories = 0
+    let proteinG = 0
+    let carbsG = 0
+    let fatG = 0
+
+    for (const item of logs) {
+      calories += item.calories
+      proteinG += item.proteinG
+      carbsG += item.carbsG
+      fatG += item.fatG
+      mealTotals[item.mealType].count += 1
+      mealTotals[item.mealType].calories += item.calories
+    }
+
+    return {
+      calories: Math.round(calories),
+      proteinG: Number(proteinG.toFixed(1)),
+      carbsG: Number(carbsG.toFixed(1)),
+      fatG: Number(fatG.toFixed(1)),
+      mealTotals,
+    }
+  }, [todayFoodLogs])
+
+  const calorieRemaining = calorieTarget - nutritionStats.calories
+  const isCalorieOver = calorieRemaining < 0
+  const caloriePercent = Math.min(
+    100,
+    Math.round((nutritionStats.calories / Math.max(calorieTarget, 1)) * 100),
+  )
+
+  const macroRows = [
+    {
+      label: '蛋白质',
+      current: nutritionStats.proteinG,
+      target: proteinTarget,
+      barClass: 'bg-[#34D399]',
+      textClass: 'text-[#34D399]',
+    },
+    {
+      label: '碳水',
+      current: nutritionStats.carbsG,
+      target: carbsTarget,
+      barClass: 'bg-[#3B82F6]',
+      textClass: 'text-[#3B82F6]',
+    },
+    {
+      label: '脂肪',
+      current: nutritionStats.fatG,
+      target: fatTarget,
+      barClass: 'bg-emerald-300',
+      textClass: 'text-emerald-300',
+    },
+  ]
+
+  // 饮水统计
   const waterTargetMl = profile?.dailyWaterTargetMl ?? 2000
   const totalWaterMl = (todayWaterLogs ?? []).reduce(
     (sum, log) => sum + log.amountMl,
@@ -60,9 +155,11 @@ export function DashboardPage({ onNavigateToProgress }: DashboardPageProps) {
     Math.round((totalWaterMl / Math.max(waterTargetMl, 1)) * 100),
   )
 
+  // 任务统计
   const tasks = todayTasks ?? []
   const completedTaskCount = tasks.filter((t) => t.completed).length
 
+  // 体重摘要
   const latestWeight = recentWeights?.[0]
   const previousWeight = recentWeights?.[1]
   const weightDelta =
@@ -115,7 +212,157 @@ export function DashboardPage({ onNavigateToProgress }: DashboardPageProps) {
         </span>
       </div>
 
-      {/* 顶部两张核心指标卡：饮水 + 体重摘要 */}
+      {/* 今日热量概览 + 三大营养素进度条 */}
+      <section className="rounded-2xl bg-[#14181F] border border-white/10 p-6">
+        <div className="flex flex-wrap items-start justify-between gap-4 mb-4">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#34D399]/15 text-[#34D399] border border-[#34D399]/30">
+              <Flame className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-semibold text-white">今日热量概览</h2>
+              <p className="text-xs text-gray-400">
+                实时汇总今日饮食记录
+              </p>
+            </div>
+          </div>
+
+          <span
+            className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-medium border ${
+              isCalorieOver
+                ? 'bg-red-500/15 text-red-400 border-red-500/30'
+                : 'bg-[#34D399]/15 text-[#34D399] border-[#34D399]/30'
+            }`}
+          >
+            {isCalorieOver
+              ? `超出 ${Math.abs(calorieRemaining)} kcal`
+              : `剩余可摄入 ${calorieRemaining} kcal`}
+          </span>
+        </div>
+
+        <div className="flex items-baseline justify-between gap-2 mb-2.5">
+          <div className="flex items-baseline gap-2">
+            <span className="text-3xl font-bold text-white tabular-nums">
+              {nutritionStats.calories}
+            </span>
+            <span className="text-sm text-gray-400">
+              / {calorieTarget} kcal
+            </span>
+          </div>
+          <span
+            className={`text-sm font-semibold tabular-nums ${
+              isCalorieOver ? 'text-red-400' : 'text-[#34D399]'
+            }`}
+          >
+            {caloriePercent}%
+          </span>
+        </div>
+
+        <div className="h-3 w-full rounded-full bg-[#090B0E] overflow-hidden border border-white/5 mb-6">
+          <div
+            className={`h-full rounded-full transition-all duration-300 ${
+              isCalorieOver ? 'bg-red-400' : 'bg-[#34D399]'
+            }`}
+            style={{ width: `${caloriePercent}%` }}
+          />
+        </div>
+
+        {/* 三大营养素进度条 */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          {macroRows.map((macro) => {
+            const pct = Math.min(
+              100,
+              Math.round((macro.current / Math.max(macro.target, 1)) * 100),
+            )
+            return (
+              <div
+                key={macro.label}
+                className="rounded-xl bg-[#090B0E] border border-white/5 p-3.5"
+              >
+                <div className="flex items-center justify-between text-xs mb-2">
+                  <span className="text-gray-400">{macro.label}</span>
+                  <span className={`font-semibold tabular-nums ${macro.textClass}`}>
+                    {macro.current} / {macro.target} g
+                  </span>
+                </div>
+                <div className="h-2 w-full rounded-full bg-[#14181F] overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all duration-300 ${macro.barClass}`}
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      </section>
+
+      {/* 今日饮食完成情况卡片 */}
+      <section className="rounded-2xl bg-[#14181F] border border-white/10 p-6">
+        <div className="flex items-center justify-between mb-4">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#3B82F6]/15 text-[#3B82F6] border border-[#3B82F6]/30">
+              <Utensils className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-semibold text-white">
+                今日饮食完成情况
+              </h2>
+              <p className="text-xs text-gray-400">点击任意餐次前往记录</p>
+            </div>
+          </div>
+
+          {onNavigateToNutrition && (
+            <button
+              type="button"
+              onClick={onNavigateToNutrition}
+              className="inline-flex items-center gap-1 text-xs font-medium text-[#34D399] hover:text-emerald-300 transition cursor-pointer"
+            >
+              去饮食页
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          {MEAL_META.map((meal) => {
+            const Icon = meal.icon
+            const stat = nutritionStats.mealTotals[meal.type]
+            const isLogged = stat.count > 0
+
+            return (
+              <button
+                key={meal.type}
+                type="button"
+                onClick={onNavigateToNutrition}
+                className="text-left rounded-xl bg-[#090B0E] border border-white/5 hover:border-[#34D399]/35 p-3.5 transition cursor-pointer"
+              >
+                <div className="flex items-center justify-between mb-2">
+                  <span className="inline-flex items-center gap-1.5 text-sm font-medium text-white">
+                    <Icon className="w-4 h-4 text-[#3B82F6]" />
+                    {meal.label}
+                  </span>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                      isLogged
+                        ? 'bg-[#34D399]/15 text-[#34D399]'
+                        : 'bg-white/5 text-gray-500'
+                    }`}
+                  >
+                    {isLogged ? '已记录' : '未记录'}
+                  </span>
+                </div>
+                <p className="text-base font-bold text-gray-100 tabular-nums">
+                  {stat.calories}{' '}
+                  <span className="text-xs font-normal text-gray-500">kcal</span>
+                </p>
+              </button>
+            )
+          })}
+        </div>
+      </section>
+
+      {/* 饮水量 + 体重摘要卡片 */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
         {/* 饮水量卡片 */}
         <section className="rounded-2xl bg-[#14181F] border border-white/10 p-6 flex flex-col justify-between">

@@ -1,40 +1,66 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import {
+  Bar,
+  BarChart,
   CartesianGrid,
   Line,
   LineChart,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts'
-import { Calendar, PlusCircle, Scale, TrendingUp } from 'lucide-react'
+import {
+  Calendar,
+  Droplets,
+  Flame,
+  PlusCircle,
+  Scale,
+  TrendingUp,
+} from 'lucide-react'
 import { db, upsertWeightLogByDate } from '../db/dailyfitDb'
 import {
   formatShortDate,
   getDateDaysAgo,
+  getLastNDates,
   getLocalDateString,
 } from '../utils/date'
 
 type RangeOption = 7 | 30
 
-interface ChartPoint {
+interface WeightChartPoint {
   date: string
   shortDate: string
   weightKg: number
   note?: string
 }
 
-interface CustomTooltipProps {
-  active?: boolean
-  payload?: Array<{ payload: ChartPoint }>
+interface NutritionDayPoint {
+  date: string
+  shortDate: string
+  calories: number
+  proteinG: number
+  fatG: number
+  carbsG: number
 }
 
-function WeightChartTooltip({ active, payload }: CustomTooltipProps) {
-  if (!active || !payload || payload.length === 0) {
-    return null
-  }
+interface WaterDayPoint {
+  date: string
+  shortDate: string
+  amountMl: number
+  reachedTarget: boolean
+}
+
+function WeightChartTooltip({
+  active,
+  payload,
+}: {
+  active?: boolean
+  payload?: Array<{ payload: WeightChartPoint }>
+}) {
+  if (!active || !payload || payload.length === 0) return null
   const point = payload[0].payload
   return (
     <div className="rounded-xl bg-[#090B0E] border border-[#34D399]/35 px-3.5 py-2.5 shadow-xl">
@@ -51,23 +77,93 @@ function WeightChartTooltip({ active, payload }: CustomTooltipProps) {
   )
 }
 
+function NutritionBarTooltip({
+  active,
+  payload,
+}: {
+  active?: boolean
+  payload?: Array<{ payload: NutritionDayPoint }>
+}) {
+  if (!active || !payload || payload.length === 0) return null
+  const point = payload[0].payload
+  return (
+    <div className="rounded-xl bg-[#090B0E] border border-[#34D399]/35 px-3.5 py-2.5 shadow-xl">
+      <p className="text-xs text-gray-400">{point.date}</p>
+      <p className="text-base font-bold text-[#34D399] mt-0.5 tabular-nums">
+        {point.calories} kcal
+      </p>
+      <p className="text-[11px] text-gray-300 mt-1 tabular-nums">
+        蛋白 {point.proteinG}g · 脂肪 {point.fatG}g · 碳水 {point.carbsG}g
+      </p>
+    </div>
+  )
+}
+
+function WaterBarTooltip({
+  active,
+  payload,
+}: {
+  active?: boolean
+  payload?: Array<{ payload: WaterDayPoint }>
+}) {
+  if (!active || !payload || payload.length === 0) return null
+  const point = payload[0].payload
+  return (
+    <div className="rounded-xl bg-[#090B0E] border border-[#3B82F6]/35 px-3.5 py-2.5 shadow-xl">
+      <p className="text-xs text-gray-400">{point.date}</p>
+      <p className="text-base font-bold text-[#3B82F6] mt-0.5 tabular-nums">
+        {point.amountMl} ml
+      </p>
+      <p
+        className={`text-[11px] mt-1 ${
+          point.reachedTarget ? 'text-[#34D399]' : 'text-gray-400'
+        }`}
+      >
+        {point.reachedTarget ? '已达成饮水目标' : '未达标'}
+      </p>
+    </div>
+  )
+}
+
 export function ProgressPage() {
   const today = getLocalDateString()
+  const sevenDayDates = useMemo(() => getLastNDates(7), [])
+  const sevenDayStart = sevenDayDates[0]
+
   const [rangeDays, setRangeDays] = useState<RangeOption>(7)
   const [dateInput, setDateInput] = useState(today)
   const [weightInput, setWeightInput] = useState('')
   const [noteInput, setNoteInput] = useState('')
   const [feedback, setFeedback] = useState<string | null>(null)
 
+  const profile = useLiveQuery(() => db.userProfile.orderBy('id').first(), [])
   const allWeightLogs = useLiveQuery(
     () => db.weightLogs.orderBy('date').toArray(),
     [],
   )
+  const weeklyFoodLogs = useLiveQuery(
+    () =>
+      db.foodLogs
+        .where('date')
+        .between(sevenDayStart, today, true, true)
+        .toArray(),
+    [sevenDayStart, today],
+  )
+  const weeklyWaterLogs = useLiveQuery(
+    () =>
+      db.waterLogs
+        .where('date')
+        .between(sevenDayStart, today, true, true)
+        .toArray(),
+    [sevenDayStart, today],
+  )
 
-  const chartData = useMemo<ChartPoint[]>(() => {
-    if (!allWeightLogs || allWeightLogs.length === 0) {
-      return []
-    }
+  const calorieTarget = profile?.dailyCalorieTarget ?? 2000
+  const waterTargetMl = profile?.dailyWaterTargetMl ?? 2000
+
+  // 体重折线图数据
+  const weightChartData = useMemo<WeightChartPoint[]>(() => {
+    if (!allWeightLogs || allWeightLogs.length === 0) return []
     const cutoffDate = getDateDaysAgo(rangeDays - 1)
     return allWeightLogs
       .filter((log) => log.date >= cutoffDate)
@@ -83,6 +179,88 @@ export function ProgressPage() {
     if (!allWeightLogs) return []
     return [...allWeightLogs].reverse().slice(0, 10)
   }, [allWeightLogs])
+
+  // 近 7 天营养柱状图与日均数据
+  const { nutritionChartData, nutritionAvg } = useMemo(() => {
+    const map = new Map<
+      string,
+      { calories: number; proteinG: number; fatG: number; carbsG: number }
+    >()
+    for (const date of sevenDayDates) {
+      map.set(date, { calories: 0, proteinG: 0, fatG: 0, carbsG: 0 })
+    }
+    for (const log of weeklyFoodLogs ?? []) {
+      const bucket = map.get(log.date)
+      if (bucket) {
+        bucket.calories += log.calories
+        bucket.proteinG += log.proteinG
+        bucket.fatG += log.fatG
+        bucket.carbsG += log.carbsG
+      }
+    }
+
+    let sumCal = 0
+    let sumPro = 0
+    let sumFat = 0
+    let sumCarbs = 0
+
+    const points: NutritionDayPoint[] = sevenDayDates.map((date) => {
+      const b = map.get(date)!
+      sumCal += b.calories
+      sumPro += b.proteinG
+      sumFat += b.fatG
+      sumCarbs += b.carbsG
+      return {
+        date,
+        shortDate: formatShortDate(date),
+        calories: Math.round(b.calories),
+        proteinG: Number(b.proteinG.toFixed(1)),
+        fatG: Number(b.fatG.toFixed(1)),
+        carbsG: Number(b.carbsG.toFixed(1)),
+      }
+    })
+
+    return {
+      nutritionChartData: points,
+      nutritionAvg: {
+        calories: Math.round(sumCal / 7),
+        proteinG: Number((sumPro / 7).toFixed(1)),
+        fatG: Number((sumFat / 7).toFixed(1)),
+        carbsG: Number((sumCarbs / 7).toFixed(1)),
+      },
+    }
+  }, [sevenDayDates, weeklyFoodLogs])
+
+  // 近 7 天饮水柱状图与达标天数
+  const { waterChartData, waterGoalMetDays } = useMemo(() => {
+    const map = new Map<string, number>()
+    for (const date of sevenDayDates) {
+      map.set(date, 0)
+    }
+    for (const log of weeklyWaterLogs ?? []) {
+      if (map.has(log.date)) {
+        map.set(log.date, (map.get(log.date) ?? 0) + log.amountMl)
+      }
+    }
+
+    let metCount = 0
+    const points: WaterDayPoint[] = sevenDayDates.map((date) => {
+      const amountMl = map.get(date) ?? 0
+      const reachedTarget = amountMl >= waterTargetMl
+      if (reachedTarget) metCount += 1
+      return {
+        date,
+        shortDate: formatShortDate(date),
+        amountMl,
+        reachedTarget,
+      }
+    })
+
+    return {
+      waterChartData: points,
+      waterGoalMetDays: metCount,
+    }
+  }, [sevenDayDates, weeklyWaterLogs, waterTargetMl])
 
   async function handleSubmitWeight(e: FormEvent) {
     e.preventDefault()
@@ -102,12 +280,189 @@ export function ProgressPage() {
     <div className="space-y-6">
       <div>
         <p className="text-xs uppercase tracking-wider text-gray-400">
-          身体数据追踪
+          身体与营养趋势分析
         </p>
         <h1 className="text-2xl font-bold tracking-tight text-white mt-1">
-          体重趋势与记录
+          趋势与统计
         </h1>
       </div>
+
+      {/* 每周营养总结模块（近 7 天热量柱状图） */}
+      <section className="rounded-2xl bg-[#14181F] border border-white/10 p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#34D399]/15 text-[#34D399] border border-[#34D399]/30">
+              <Flame className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-semibold text-white">每周营养总结</h2>
+              <p className="text-xs text-gray-400">
+                近 7 天每日热量摄入（虚线为目标 {calorieTarget} kcal）
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-5">
+          <div className="rounded-xl bg-[#090B0E] border border-white/5 p-3">
+            <p className="text-[11px] text-gray-400">7 日日均热量</p>
+            <p className="text-lg font-bold text-[#34D399] tabular-nums mt-0.5">
+              {nutritionAvg.calories}
+              <span className="text-xs font-normal text-gray-500 ml-1">kcal</span>
+            </p>
+          </div>
+          <div className="rounded-xl bg-[#090B0E] border border-white/5 p-3">
+            <p className="text-[11px] text-gray-400">日均蛋白质</p>
+            <p className="text-lg font-bold text-white tabular-nums mt-0.5">
+              {nutritionAvg.proteinG}
+              <span className="text-xs font-normal text-gray-500 ml-1">g</span>
+            </p>
+          </div>
+          <div className="rounded-xl bg-[#090B0E] border border-white/5 p-3">
+            <p className="text-[11px] text-gray-400">日均脂肪</p>
+            <p className="text-lg font-bold text-white tabular-nums mt-0.5">
+              {nutritionAvg.fatG}
+              <span className="text-xs font-normal text-gray-500 ml-1">g</span>
+            </p>
+          </div>
+          <div className="rounded-xl bg-[#090B0E] border border-white/5 p-3">
+            <p className="text-[11px] text-gray-400">日均碳水</p>
+            <p className="text-lg font-bold text-white tabular-nums mt-0.5">
+              {nutritionAvg.carbsG}
+              <span className="text-xs font-normal text-gray-500 ml-1">g</span>
+            </p>
+          </div>
+        </div>
+
+        <div className="h-[240px] w-full">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart
+              data={nutritionChartData}
+              margin={{ top: 14, right: 16, left: -12, bottom: 4 }}
+            >
+              <CartesianGrid
+                stroke="#262C36"
+                strokeDasharray="4 4"
+                vertical={false}
+              />
+              <XAxis
+                dataKey="shortDate"
+                stroke="#6B7280"
+                tick={{ fill: '#9CA3AF', fontSize: 12 }}
+                tickLine={false}
+                axisLine={{ stroke: '#262C36' }}
+              />
+              <YAxis
+                stroke="#6B7280"
+                tick={{ fill: '#9CA3AF', fontSize: 12 }}
+                tickLine={false}
+                axisLine={false}
+                domain={[
+                  0,
+                  (dataMax: number) =>
+                    Math.ceil(Math.max(dataMax, calorieTarget) * 1.15),
+                ]}
+              />
+              <Tooltip
+                content={<NutritionBarTooltip />}
+                cursor={{ fill: 'rgba(255,255,255,0.04)' }}
+              />
+              <ReferenceLine
+                y={calorieTarget}
+                stroke="#3B82F6"
+                strokeDasharray="5 5"
+                label={{
+                  value: `目标 ${calorieTarget}`,
+                  position: 'insideTopRight',
+                  fill: '#60A5FA',
+                  fontSize: 11,
+                }}
+              />
+              <Bar
+                dataKey="calories"
+                fill="#34D399"
+                radius={[6, 6, 0, 0]}
+                maxBarSize={36}
+              />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      </section>
+
+      {/* 饮水趋势模块（近 7 天蓝色柱状图） */}
+      <section className="rounded-2xl bg-[#14181F] border border-white/10 p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#3B82F6]/15 text-[#3B82F6] border border-[#3B82F6]/30">
+              <Droplets className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-semibold text-white">近 7 天饮水趋势</h2>
+              <p className="text-xs text-gray-400">
+                每日饮水总量（目标 {waterTargetMl} ml）
+              </p>
+            </div>
+          </div>
+
+          <span className="inline-flex items-center rounded-full bg-[#3B82F6]/15 px-3 py-1 text-xs font-medium text-[#3B82F6] border border-[#3B82F6]/30">
+            饮水达标 {waterGoalMetDays} / 7 天
+          </span>
+        </div>
+
+        <div className="h-[220px] w-full">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart
+              data={waterChartData}
+              margin={{ top: 14, right: 16, left: -12, bottom: 4 }}
+            >
+              <CartesianGrid
+                stroke="#262C36"
+                strokeDasharray="4 4"
+                vertical={false}
+              />
+              <XAxis
+                dataKey="shortDate"
+                stroke="#6B7280"
+                tick={{ fill: '#9CA3AF', fontSize: 12 }}
+                tickLine={false}
+                axisLine={{ stroke: '#262C36' }}
+              />
+              <YAxis
+                stroke="#6B7280"
+                tick={{ fill: '#9CA3AF', fontSize: 12 }}
+                tickLine={false}
+                axisLine={false}
+                domain={[
+                  0,
+                  (dataMax: number) =>
+                    Math.ceil(Math.max(dataMax, waterTargetMl) * 1.15),
+                ]}
+              />
+              <Tooltip
+                content={<WaterBarTooltip />}
+                cursor={{ fill: 'rgba(255,255,255,0.04)' }}
+              />
+              <ReferenceLine
+                y={waterTargetMl}
+                stroke="#34D399"
+                strokeDasharray="5 5"
+                label={{
+                  value: `目标 ${waterTargetMl}ml`,
+                  position: 'insideTopRight',
+                  fill: '#34D399',
+                  fontSize: 11,
+                }}
+              />
+              <Bar
+                dataKey="amountMl"
+                fill="#3B82F6"
+                radius={[6, 6, 0, 0]}
+                maxBarSize={36}
+              />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      </section>
 
       {/* 记录体重表单卡片 */}
       <section className="rounded-2xl bg-[#14181F] border border-white/10 p-6">
@@ -224,7 +579,7 @@ export function ProgressPage() {
           </div>
         </div>
 
-        {chartData.length === 0 ? (
+        {weightChartData.length === 0 ? (
           <div className="flex flex-col items-center justify-center rounded-xl bg-[#090B0E] border border-dashed border-white/10 py-14 px-6 text-center">
             <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#34D399]/10 text-[#34D399] mb-3">
               <Scale className="w-6 h-6" />
@@ -237,10 +592,10 @@ export function ProgressPage() {
             </p>
           </div>
         ) : (
-          <div className="h-[280px] w-full">
+          <div className="h-[260px] w-full">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart
-                data={chartData}
+                data={weightChartData}
                 margin={{ top: 12, right: 16, left: -12, bottom: 4 }}
               >
                 <CartesianGrid

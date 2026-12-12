@@ -19,7 +19,10 @@ function App() {
   return (
     <Layout activeTab={activeTab} onTabChange={setActiveTab}>
       {activeTab === 'dashboard' && (
-        <DashboardPage onNavigateToProgress={() => setActiveTab('progress')} />
+        <DashboardPage
+          onNavigateToProgress={() => setActiveTab('progress')}
+          onNavigateToNutrition={() => setActiveTab('nutrition')}
+        />
       )}
       {activeTab === 'chat' && <ChatPage />}
       {activeTab === 'nutrition' && <NutritionPage />}

@@ -35,3 +35,12 @@ export function shiftDateString(dateStr: string, offsetDays: number): string {
   const shifted = new Date(year, month - 1, day + offsetDays)
   return getLocalDateString(shifted)
 }
+
+/** 获取包含今天在内的最近 N 天日期列表（按时间从早到晚排列） */
+export function getLastNDates(days: number): string[] {
+  const result: string[] = []
+  for (let i = days - 1; i >= 0; i--) {
+    result.push(getDateDaysAgo(i))
+  }
+  return result
+}
