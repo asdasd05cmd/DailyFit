@@ -380,3 +380,205 @@ export async function addBodyStatusLog(
 export async function deleteBodyStatusLog(id: number): Promise<void> {
   await db.bodyStatusLogs.delete(id)
 }
+
+// ---------- 数据导出 / 恢复 / 清空 ----------
+
+export interface DailyFitBackupPayload {
+  app: 'DailyFit'
+  version: number
+  exportedAt: string
+  data: {
+    userProfile: UserProfile[]
+    waterLogs: WaterLog[]
+    dailyTasks: DailyTask[]
+    weightLogs: WeightLog[]
+    foodLogs: FoodLog[]
+    aiMemories: AiMemory[]
+    favoriteFoods: FavoriteFood[]
+    activityLogs: ActivityLog[]
+    bodyStatusLogs: BodyStatusLog[]
+  }
+}
+
+export async function exportAllData(): Promise<DailyFitBackupPayload> {
+  const [
+    userProfile,
+    waterLogs,
+    dailyTasks,
+    weightLogs,
+    foodLogs,
+    aiMemories,
+    favoriteFoods,
+    activityLogs,
+    bodyStatusLogs,
+  ] = await Promise.all([
+    db.userProfile.toArray(),
+    db.waterLogs.toArray(),
+    db.dailyTasks.toArray(),
+    db.weightLogs.toArray(),
+    db.foodLogs.toArray(),
+    db.aiMemories.toArray(),
+    db.favoriteFoods.toArray(),
+    db.activityLogs.toArray(),
+    db.bodyStatusLogs.toArray(),
+  ])
+
+  return {
+    app: 'DailyFit',
+    version: 3,
+    exportedAt: new Date().toISOString(),
+    data: {
+      userProfile,
+      waterLogs,
+      dailyTasks,
+      weightLogs,
+      foodLogs,
+      aiMemories,
+      favoriteFoods,
+      activityLogs,
+      bodyStatusLogs,
+    },
+  }
+}
+
+export function validateBackupPayload(
+  raw: unknown,
+): DailyFitBackupPayload | null {
+  if (!raw || typeof raw !== 'object') return null
+  const obj = raw as Record<string, unknown>
+  if (obj.app !== 'DailyFit' || !obj.data || typeof obj.data !== 'object') {
+    return null
+  }
+  const data = obj.data as Record<string, unknown>
+  const requiredKeys = [
+    'userProfile',
+    'waterLogs',
+    'dailyTasks',
+    'weightLogs',
+    'foodLogs',
+    'aiMemories',
+  ]
+  for (const key of requiredKeys) {
+    if (!Array.isArray(data[key])) {
+      return null
+    }
+  }
+
+  return {
+    app: 'DailyFit',
+    version: typeof obj.version === 'number' ? obj.version : 3,
+    exportedAt:
+      typeof obj.exportedAt === 'string'
+        ? obj.exportedAt
+        : new Date().toISOString(),
+    data: {
+      userProfile: data.userProfile as UserProfile[],
+      waterLogs: data.waterLogs as WaterLog[],
+      dailyTasks: data.dailyTasks as DailyTask[],
+      weightLogs: data.weightLogs as WeightLog[],
+      foodLogs: data.foodLogs as FoodLog[],
+      aiMemories: data.aiMemories as AiMemory[],
+      favoriteFoods: Array.isArray(data.favoriteFoods)
+        ? (data.favoriteFoods as FavoriteFood[])
+        : [],
+      activityLogs: Array.isArray(data.activityLogs)
+        ? (data.activityLogs as ActivityLog[])
+        : [],
+      bodyStatusLogs: Array.isArray(data.bodyStatusLogs)
+        ? (data.bodyStatusLogs as BodyStatusLog[])
+        : [],
+    },
+  }
+}
+
+export async function importAllData(
+  backup: DailyFitBackupPayload,
+): Promise<void> {
+  await db.transaction(
+    'rw',
+    [
+      db.userProfile,
+      db.waterLogs,
+      db.dailyTasks,
+      db.weightLogs,
+      db.foodLogs,
+      db.aiMemories,
+      db.favoriteFoods,
+      db.activityLogs,
+      db.bodyStatusLogs,
+    ],
+    async () => {
+      await Promise.all([
+        db.userProfile.clear(),
+        db.waterLogs.clear(),
+        db.dailyTasks.clear(),
+        db.weightLogs.clear(),
+        db.foodLogs.clear(),
+        db.aiMemories.clear(),
+        db.favoriteFoods.clear(),
+        db.activityLogs.clear(),
+        db.bodyStatusLogs.clear(),
+      ])
+
+      if (backup.data.userProfile.length > 0) {
+        await db.userProfile.bulkAdd(backup.data.userProfile)
+      }
+      if (backup.data.waterLogs.length > 0) {
+        await db.waterLogs.bulkAdd(backup.data.waterLogs)
+      }
+      if (backup.data.dailyTasks.length > 0) {
+        await db.dailyTasks.bulkAdd(backup.data.dailyTasks)
+      }
+      if (backup.data.weightLogs.length > 0) {
+        await db.weightLogs.bulkAdd(backup.data.weightLogs)
+      }
+      if (backup.data.foodLogs.length > 0) {
+        await db.foodLogs.bulkAdd(backup.data.foodLogs)
+      }
+      if (backup.data.aiMemories.length > 0) {
+        await db.aiMemories.bulkAdd(backup.data.aiMemories)
+      }
+      if (backup.data.favoriteFoods.length > 0) {
+        await db.favoriteFoods.bulkAdd(backup.data.favoriteFoods)
+      }
+      if (backup.data.activityLogs.length > 0) {
+        await db.activityLogs.bulkAdd(backup.data.activityLogs)
+      }
+      if (backup.data.bodyStatusLogs.length > 0) {
+        await db.bodyStatusLogs.bulkAdd(backup.data.bodyStatusLogs)
+      }
+    },
+  )
+}
+
+export async function clearAllLocalData(): Promise<void> {
+  await db.transaction(
+    'rw',
+    [
+      db.userProfile,
+      db.waterLogs,
+      db.dailyTasks,
+      db.weightLogs,
+      db.foodLogs,
+      db.aiMemories,
+      db.favoriteFoods,
+      db.activityLogs,
+      db.bodyStatusLogs,
+    ],
+    async () => {
+      await Promise.all([
+        db.userProfile.clear(),
+        db.waterLogs.clear(),
+        db.dailyTasks.clear(),
+        db.weightLogs.clear(),
+        db.foodLogs.clear(),
+        db.aiMemories.clear(),
+        db.favoriteFoods.clear(),
+        db.activityLogs.clear(),
+        db.bodyStatusLogs.clear(),
+      ])
+    },
+  )
+  initPromise = null
+  await ensureInitialData()
+}

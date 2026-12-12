@@ -2,9 +2,17 @@ export type MealType = 'breakfast' | 'lunch' | 'dinner' | 'snack'
 
 export type FoodSource = 'ai_confirmed' | 'manual' | 'ai_estimated'
 
+export type Gender = 'male' | 'female' | 'other'
+
+export type ActivityLevel = 'sedentary' | 'light' | 'moderate' | 'active'
+
 /** 用户个人档案与每日营养/饮水目标 */
 export interface UserProfile {
   id?: number
+  nickname?: string
+  gender?: Gender
+  age?: number
+  activityLevel?: ActivityLevel
   heightCm: number
   currentWeightKg: number
   targetWeightKg: number

@@ -32,6 +32,7 @@ import {
   deleteBodyStatusLog,
   upsertWeightLogByDate,
 } from '../db/dailyfitDb'
+import { WeatherWorkoutPanel } from '../components/WeatherWorkoutPanel'
 import type { EnergyLevel } from '../types/dailyfit'
 import {
   formatShortDate,
@@ -803,6 +804,9 @@ export function ProgressPage() {
           </ul>
         </section>
       )}
+
+      {/* 天气与今日运动指导面板 */}
+      <WeatherWorkoutPanel latestStatus={sortedBodyStatuses[0]} />
 
       {/* 运动记录卡片 */}
       <section className="rounded-2xl bg-[#14181F] border border-white/10 p-6">

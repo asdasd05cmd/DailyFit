@@ -4,6 +4,7 @@ import {
   ArrowRight,
   CheckCircle2,
   Circle,
+  CloudSun,
   Coffee,
   Droplets,
   Flame,
@@ -29,6 +30,8 @@ import {
 } from '../db/dailyfitDb'
 import type { MealType } from '../types/dailyfit'
 import { getLocalDateString } from '../utils/date'
+import { loadCachedWeather } from '../utils/weather'
+import { generateWorkoutRecommendations } from '../utils/workoutAdvisor'
 
 interface DashboardPageProps {
   onNavigateToProgress?: () => void
@@ -68,6 +71,16 @@ export function DashboardPage({
   const recentWeights = useLiveQuery(
     () => db.weightLogs.orderBy('date').reverse().limit(2).toArray(),
     [],
+  )
+  const latestBodyStatus = useLiveQuery(
+    () => db.bodyStatusLogs.orderBy('createdAt').reverse().first(),
+    [],
+  )
+
+  const cachedWeather = useMemo(() => loadCachedWeather(), [])
+  const topWorkout = useMemo(
+    () => generateWorkoutRecommendations(cachedWeather, latestBodyStatus)[0],
+    [cachedWeather, latestBodyStatus],
   )
 
   const [newTaskTitle, setNewTaskTitle] = useState('')
@@ -211,6 +224,46 @@ export function DashboardPage({
           本地数据实时同步
         </span>
       </div>
+
+      {/* 精简天气与今日运动建议条 */}
+      <section className="rounded-2xl bg-[#14181F] border border-white/10 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-start gap-3 min-w-0 flex-1">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#3B82F6]/15 text-[#3B82F6] border border-[#3B82F6]/30">
+            <CloudSun className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-semibold text-white">
+                今日推荐：{topWorkout.title}
+              </span>
+              {cachedWeather ? (
+                <span className="rounded-full bg-white/5 px-2 py-0.5 text-[11px] text-gray-300 border border-white/10 tabular-nums">
+                  {cachedWeather.cityName} {cachedWeather.temperatureC}°C ·{' '}
+                  {cachedWeather.conditionLabel}
+                </span>
+              ) : (
+                <span className="rounded-full bg-[#3B82F6]/15 px-2 py-0.5 text-[11px] text-[#3B82F6]">
+                  去趋势页定位天气
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-gray-400 mt-1 line-clamp-2">
+              {topWorkout.reason}
+            </p>
+          </div>
+        </div>
+
+        {onNavigateToProgress && (
+          <button
+            type="button"
+            onClick={onNavigateToProgress}
+            className="inline-flex items-center gap-1 rounded-xl bg-[#34D399]/15 hover:bg-[#34D399]/25 text-[#34D399] border border-[#34D399]/30 px-3.5 py-2 text-xs font-medium transition cursor-pointer shrink-0"
+          >
+            查看指导与打卡
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        )}
+      </section>
 
       {/* 今日热量概览 + 三大营养素进度条 */}
       <section className="rounded-2xl bg-[#14181F] border border-white/10 p-6">

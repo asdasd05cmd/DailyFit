@@ -4,7 +4,7 @@
 
 ## 当前状态概览
 - **最近更新时间**：2026-12-12
-- **当前阶段**：第五阶段第 3 步（运动记录与身体状态记录功能）已完成
+- **当前阶段**：第五阶段第 4 步（实时天气运动指导 + Profile 个人设置与数据备份恢复）已完成
 
 ---
 
@@ -29,32 +29,42 @@
 - 实现 `src/pages/NutritionPage.tsx`（日期切换、常用食物一键收藏/添加/删除、四餐分区与添加/编辑/删除食物弹窗）。
 
 ### 第五阶段第 2 步：首页实时营养概览与趋势页每周营养/饮水图表
-- 首页 `DashboardPage.tsx` 新增今日热量概览、三大营养素进度条及今日饮食完成情况卡片（可点击直达饮食页）。
-- 趋势页 `ProgressPage.tsx` 新增近 7 天每周营养总结柱状图（含目标参考线与日均统计）和近 7 天饮水趋势蓝色柱状图（含达标天数）。
+- 首页 `DashboardPage.tsx` 新增今日热量概览、三大营养素进度条及今日饮食完成情况卡片。
+- 趋势页 `ProgressPage.tsx` 新增近 7 天每周营养总结柱状图和近 7 天饮水趋势蓝色柱状图。
 
 ### 第五阶段第 3 步：运动记录与身体状态记录
-- 升级 `DailyFitDB` 至 `version(3)`，新增 `activityLogs` 和 `bodyStatusLogs` 两张表及读写封装。
-- 在趋势页 `src/pages/ProgressPage.tsx` 中新增：
-  - **运动记录卡片**：支持记录运动名称、时长（分钟）和可选消耗（kcal），按日期倒序展示、支持删除，并实时统计本周（近 7 天）累计运动时长。
-  - **身体状态卡片**：支持 1~5 分精力评分、睡眠时长（小时）、多选状态标签（精力充沛 / 睡眠不足 / 肌肉酸痛 / 肠胃舒适 / 状态平稳 / 轻度疲劳）与备注，按日期倒序展示并支持删除。
-- 已通过 `npm run build` 构建检查与浏览器端到端实测（含 `v2 -> v3` 升级、新增、删除与刷新页面持久化，零报错）。
+- 升级 `DailyFitDB` 至 `version(3)`，新增 `activityLogs` 和 `bodyStatusLogs` 两张表，并在趋势页实现运动记录与身体状态记录卡片。
+
+### 第五阶段第 4 步：实时天气运动指导与 Profile 个人设置
+- 新增免费免 Key 的 Open-Meteo 实时天气服务 `src/utils/weather.ts`（支持浏览器 Geolocation 定位 + Geocoding 城市搜索切换 + `localStorage` 缓存）。
+- 新增运动推荐与分步指导引擎 `src/utils/workoutAdvisor.ts`，结合天气与最新 `BodyStatusLog` 生成 2 套室内/室外运动方案，含热身/核心/拉伸/非医疗安全提示，并封装为 `src/components/WeatherWorkoutPanel.tsx` 接入趋势页（支持一键“按此方案打卡”写入 `activityLogs`）与首页精简建议条。
+- 完善 `src/pages/ProfilePage.tsx`：
+  - 个人基础资料表单（昵称、性别、年龄、身高、当前/目标体重、活动水平）与 Mifflin-St Jeor 一键估算每日营养/饮水目标。
+  - 每日热量、蛋白质、碳水、脂肪、饮水目标微调并实时写入 Dexie `userProfile`。
+  - 数据备份与恢复：支持导出全库 `.json` 备份与校验后二次确认覆盖恢复。
+  - 隐私与安全说明卡片（含未来 Gemini API Key 占位说明）及二次确认清空本地数据功能。
+- 已通过 `npm run build` 构建检查与浏览器全流程实测（零报错）。
 
 ---
 
 ## 新增或修改的核心文件
-- `src/types/dailyfit.ts`：**修改**，新增 `ActivityLog`、`EnergyLevel` 与 `BodyStatusLog` 类型。
-- `src/db/dailyfitDb.ts`：**修改**，升级 `DailyFitDB` 至 `version(3)`，新增 `activityLogs` / `bodyStatusLogs` 表及 `addActivityLog` / `deleteActivityLog` / `addBodyStatusLog` / `deleteBodyStatusLog`。
-- `src/pages/ProgressPage.tsx`：**修改**，新增“运动记录”卡片（含本周累计时长）与“身体状态”卡片（含精力评分、睡眠时长、快捷状态标签与备注）。
-- `HANDOFF.md`：**更新**，记录第五阶段第 3 步完成情况。
+- `src/types/dailyfit.ts`：**修改**，在 `UserProfile` 中新增可选字段 `nickname`、`gender`、`age`、`activityLevel`。
+- `src/db/dailyfitDb.ts`：**修改**，新增 `exportAllData`、`validateBackupPayload`、`importAllData`、`clearAllLocalData` 全库备份恢复与清空方法。
+- `src/utils/weather.ts`：**新增**，Open-Meteo 实时天气查询、城市搜索、定位封装与本地缓存。
+- `src/utils/workoutAdvisor.ts`：**新增**，结合天气与身体状态的运动方案推荐与分步指导引擎。
+- `src/components/WeatherWorkoutPanel.tsx`：**新增**，天气卡片、城市搜索、2 套推荐方案（可展开指导 + 一键打卡）。
+- `src/pages/ProgressPage.tsx`：**修改**，在运动模块上方接入 `WeatherWorkoutPanel`。
+- `src/pages/DashboardPage.tsx`：**修改**，在顶部增加精简天气与今日运动推荐提示条。
+- `src/pages/ProfilePage.tsx`：**重写**，实现个人资料、目标估算保存、JSON 导出/恢复与隐私安全设置。
+- `HANDOFF.md`：**更新**，记录第五阶段第 4 步完成情况。
 
 ---
 
 ## 数据结构变化（DailyFitDB v3）
-- 数据库从 `version(2)` 升级至 `version(3)`，原有 7 张表结构与索引保持不变。
-- 新增第 8 张表 `activityLogs`（索引：`++id, date, createdAt`）：`id, date, typeName, durationMin, caloriesBurned?, note?, createdAt`。
-- 新增第 9 张表 `bodyStatusLogs`（索引：`++id, date, createdAt`）：`id, date, energyLevel(1|2|3|4|5), sleepHours?, moodTags[], note?, createdAt`。
+- 数据库保持 `version(3)`（9 张表索引不变）。
+- `userProfile` 记录扩展 4 个可选属性：`nickname?`、`gender?`、`age?`、`activityLevel?`（向后兼容旧记录）。
 
 ---
 
 ## 下一步待办
-- 等待用户指定下一个具体小步骤（例如：实现 `ProfilePage` 个人目标配置与数据备份导出，或接入 `ChatPage` AI 营养对话）。
+- 等待用户指定下一个具体小步骤（例如：第六阶段——在 `ProfilePage` 接入本地 Gemini API Key 配置，并在 `ChatPage` 实现 AI 营养对话与食物识别入库）。
