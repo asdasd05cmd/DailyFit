@@ -4,7 +4,7 @@
 
 ## 当前状态概览
 - **最近更新时间**：2026-12-12
-- **当前阶段**：第五阶段第 2 步（首页实时营养概览 + 趋势页近 7 天营养/饮水柱状图）已完成
+- **当前阶段**：第五阶段第 3 步（运动记录与身体状态记录功能）已完成
 
 ---
 
@@ -29,32 +29,32 @@
 - 实现 `src/pages/NutritionPage.tsx`（日期切换、常用食物一键收藏/添加/删除、四餐分区与添加/编辑/删除食物弹窗）。
 
 ### 第五阶段第 2 步：首页实时营养概览与趋势页每周营养/饮水图表
-- 未改动数据库表结构，直接基于 `foodLogs`、`waterLogs`、`userProfile` 实现实时联动统计：
-- **首页 `DashboardPage.tsx`**：
-  - 新增“今日热量概览”卡片（已摄入 / 目标 kcal、柔和荧光绿进度条、剩余可摄入或超出提示）以及蛋白质/碳水/脂肪三大营养素独立对比进度条。
-  - 新增“今日饮食完成情况”卡片（早/午/晚/加餐是否已记录及该餐总热量，点击任意餐次直达饮食页）。
-  - 完整保留原有饮水量卡片、体重摘要卡片与每日任务清单。
-- **趋势页 `ProgressPage.tsx`**：
-  - 新增“每周营养总结”模块（近 7 天日均热量、日均蛋白/脂肪/碳水 + Recharts `#34D399` 柱状图 + 目标热量水平虚线 `ReferenceLine` + 深色 Tooltip）。
-  - 新增“近 7 天饮水趋势”模块（Recharts `#3B82F6` 蓝色柱状图 + 目标参考线 + `饮水达标 X / 7 天` 标签）。
-  - 完整保留原有体重记录表单、7天/30天体重趋势折线图与近期记录明细。
-- 已通过 `npm run build` 与浏览器跨页面实时联动测试（零报错）。
+- 首页 `DashboardPage.tsx` 新增今日热量概览、三大营养素进度条及今日饮食完成情况卡片（可点击直达饮食页）。
+- 趋势页 `ProgressPage.tsx` 新增近 7 天每周营养总结柱状图（含目标参考线与日均统计）和近 7 天饮水趋势蓝色柱状图（含达标天数）。
+
+### 第五阶段第 3 步：运动记录与身体状态记录
+- 升级 `DailyFitDB` 至 `version(3)`，新增 `activityLogs` 和 `bodyStatusLogs` 两张表及读写封装。
+- 在趋势页 `src/pages/ProgressPage.tsx` 中新增：
+  - **运动记录卡片**：支持记录运动名称、时长（分钟）和可选消耗（kcal），按日期倒序展示、支持删除，并实时统计本周（近 7 天）累计运动时长。
+  - **身体状态卡片**：支持 1~5 分精力评分、睡眠时长（小时）、多选状态标签（精力充沛 / 睡眠不足 / 肌肉酸痛 / 肠胃舒适 / 状态平稳 / 轻度疲劳）与备注，按日期倒序展示并支持删除。
+- 已通过 `npm run build` 构建检查与浏览器端到端实测（含 `v2 -> v3` 升级、新增、删除与刷新页面持久化，零报错）。
 
 ---
 
 ## 新增或修改的核心文件
-- `src/utils/date.ts`：**修改**，新增 `getLastNDates(days)` 生成近 N 天本地日期序列。
-- `src/pages/DashboardPage.tsx`：**修改**，新增今日热量概览、三大营养素进度条与今日饮食完成情况卡片，并支持点击跳转饮食页。
-- `src/pages/ProgressPage.tsx`：**修改**，新增近 7 天每周营养柱状图（含目标参考线与日均统计）及近 7 天饮水柱状图（含达标天数）。
-- `src/App.tsx`：**修改**，向 `DashboardPage` 传入 `onNavigateToNutrition` 回调。
-- `HANDOFF.md`：**更新**，记录第五阶段第 2 步完成情况。
+- `src/types/dailyfit.ts`：**修改**，新增 `ActivityLog`、`EnergyLevel` 与 `BodyStatusLog` 类型。
+- `src/db/dailyfitDb.ts`：**修改**，升级 `DailyFitDB` 至 `version(3)`，新增 `activityLogs` / `bodyStatusLogs` 表及 `addActivityLog` / `deleteActivityLog` / `addBodyStatusLog` / `deleteBodyStatusLog`。
+- `src/pages/ProgressPage.tsx`：**修改**，新增“运动记录”卡片（含本周累计时长）与“身体状态”卡片（含精力评分、睡眠时长、快捷状态标签与备注）。
+- `HANDOFF.md`：**更新**，记录第五阶段第 3 步完成情况。
 
 ---
 
-## 数据结构变化（DailyFitDB v2）
-- 本步未修改任何数据库表结构与索引（保持 `DailyFitDB` version 2 不变）。
+## 数据结构变化（DailyFitDB v3）
+- 数据库从 `version(2)` 升级至 `version(3)`，原有 7 张表结构与索引保持不变。
+- 新增第 8 张表 `activityLogs`（索引：`++id, date, createdAt`）：`id, date, typeName, durationMin, caloriesBurned?, note?, createdAt`。
+- 新增第 9 张表 `bodyStatusLogs`（索引：`++id, date, createdAt`）：`id, date, energyLevel(1|2|3|4|5), sleepHours?, moodTags[], note?, createdAt`。
 
 ---
 
 ## 下一步待办
-- 等待用户指定下一个具体小步骤（例如：实现 `ProfilePage` 个人目标编辑与数据导出，或接入 `ChatPage` AI 营养对话功能）。
+- 等待用户指定下一个具体小步骤（例如：实现 `ProfilePage` 个人目标配置与数据备份导出，或接入 `ChatPage` AI 营养对话）。

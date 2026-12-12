@@ -79,3 +79,29 @@ export interface FavoriteFood {
   unitLabel?: string
   createdAt: number
 }
+
+/** 运动记录 */
+export interface ActivityLog {
+  id?: number
+  /** 日期字符串，格式 YYYY-MM-DD */
+  date: string
+  typeName: string
+  durationMin: number
+  caloriesBurned?: number
+  note?: string
+  createdAt: number
+}
+
+export type EnergyLevel = 1 | 2 | 3 | 4 | 5
+
+/** 身体状态记录 */
+export interface BodyStatusLog {
+  id?: number
+  /** 日期字符串，格式 YYYY-MM-DD */
+  date: string
+  energyLevel: EnergyLevel
+  sleepHours?: number
+  moodTags: string[]
+  note?: string
+  createdAt: number
+}

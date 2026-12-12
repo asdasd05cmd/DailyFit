@@ -15,12 +15,24 @@ import {
 import {
   Calendar,
   Droplets,
+  Dumbbell,
   Flame,
+  HeartPulse,
   PlusCircle,
   Scale,
+  Star,
+  Trash2,
   TrendingUp,
 } from 'lucide-react'
-import { db, upsertWeightLogByDate } from '../db/dailyfitDb'
+import {
+  addActivityLog,
+  addBodyStatusLog,
+  db,
+  deleteActivityLog,
+  deleteBodyStatusLog,
+  upsertWeightLogByDate,
+} from '../db/dailyfitDb'
+import type { EnergyLevel } from '../types/dailyfit'
 import {
   formatShortDate,
   getDateDaysAgo,
@@ -29,6 +41,23 @@ import {
 } from '../utils/date'
 
 type RangeOption = 7 | 30
+
+const MOOD_TAG_OPTIONS = [
+  '精力充沛',
+  '睡眠不足',
+  '肌肉酸痛',
+  '肠胃舒适',
+  '状态平稳',
+  '轻度疲劳',
+]
+
+const ENERGY_LABELS: Record<EnergyLevel, string> = {
+  1: '很疲惫',
+  2: '偏低',
+  3: '一般',
+  4: '良好',
+  5: '充沛',
+}
 
 interface WeightChartPoint {
   date: string
@@ -136,9 +165,32 @@ export function ProgressPage() {
   const [noteInput, setNoteInput] = useState('')
   const [feedback, setFeedback] = useState<string | null>(null)
 
+  // 运动记录表单状态
+  const [activityDate, setActivityDate] = useState(today)
+  const [activityType, setActivityType] = useState('')
+  const [activityDuration, setActivityDuration] = useState('')
+  const [activityCalories, setActivityCalories] = useState('')
+  const [activityFeedback, setActivityFeedback] = useState<string | null>(null)
+
+  // 身体状态表单状态
+  const [statusDate, setStatusDate] = useState(today)
+  const [energyLevel, setEnergyLevel] = useState<EnergyLevel>(4)
+  const [sleepHours, setSleepHours] = useState('')
+  const [selectedTags, setSelectedTags] = useState<string[]>([])
+  const [statusNote, setStatusNote] = useState('')
+  const [statusFeedback, setStatusFeedback] = useState<string | null>(null)
+
   const profile = useLiveQuery(() => db.userProfile.orderBy('id').first(), [])
   const allWeightLogs = useLiveQuery(
     () => db.weightLogs.orderBy('date').toArray(),
+    [],
+  )
+  const allActivityLogs = useLiveQuery(
+    () => db.activityLogs.orderBy('date').reverse().toArray(),
+    [],
+  )
+  const allBodyStatusLogs = useLiveQuery(
+    () => db.bodyStatusLogs.orderBy('date').reverse().toArray(),
     [],
   )
   const weeklyFoodLogs = useLiveQuery(
@@ -179,6 +231,31 @@ export function ProgressPage() {
     if (!allWeightLogs) return []
     return [...allWeightLogs].reverse().slice(0, 10)
   }, [allWeightLogs])
+
+  // 运动记录按日期+创建时间倒序，并统计近 7 天累计时长
+  const { sortedActivities, weeklyActivityMinutes } = useMemo(() => {
+    const list = [...(allActivityLogs ?? [])].sort((a, b) => {
+      if (a.date !== b.date) return b.date.localeCompare(a.date)
+      return b.createdAt - a.createdAt
+    })
+    const weeklyMin = list
+      .filter((item) => item.date >= sevenDayStart && item.date <= today)
+      .reduce((sum, item) => sum + item.durationMin, 0)
+    return {
+      sortedActivities: list.slice(0, 12),
+      weeklyActivityMinutes: weeklyMin,
+    }
+  }, [allActivityLogs, sevenDayStart, today])
+
+  // 身体状态按日期+创建时间倒序
+  const sortedBodyStatuses = useMemo(() => {
+    return [...(allBodyStatusLogs ?? [])]
+      .sort((a, b) => {
+        if (a.date !== b.date) return b.date.localeCompare(a.date)
+        return b.createdAt - a.createdAt
+      })
+      .slice(0, 12)
+  }, [allBodyStatusLogs])
 
   // 近 7 天营养柱状图与日均数据
   const { nutritionChartData, nutritionAvg } = useMemo(() => {
@@ -274,6 +351,60 @@ export function ProgressPage() {
     setNoteInput('')
     setFeedback(`已保存 ${dateInput || today} 体重：${normalized.toFixed(1)} kg`)
     window.setTimeout(() => setFeedback(null), 3000)
+  }
+
+  async function handleSubmitActivity(e: FormEvent) {
+    e.preventDefault()
+    const trimmedType = activityType.trim()
+    const durationMin = Number.parseInt(activityDuration, 10)
+    if (!trimmedType || Number.isNaN(durationMin) || durationMin <= 0) {
+      return
+    }
+    const parsedCal = Number.parseInt(activityCalories, 10)
+    const caloriesBurned =
+      !Number.isNaN(parsedCal) && parsedCal > 0 ? parsedCal : undefined
+
+    await addActivityLog({
+      date: activityDate || today,
+      typeName: trimmedType,
+      durationMin,
+      caloriesBurned,
+    })
+
+    setActivityType('')
+    setActivityDuration('')
+    setActivityCalories('')
+    setActivityFeedback(`已记录运动「${trimmedType}」${durationMin} 分钟`)
+    window.setTimeout(() => setActivityFeedback(null), 3000)
+  }
+
+  function toggleMoodTag(tag: string) {
+    setSelectedTags((prev) =>
+      prev.includes(tag) ? prev.filter((item) => item !== tag) : [...prev, tag],
+    )
+  }
+
+  async function handleSubmitBodyStatus(e: FormEvent) {
+    e.preventDefault()
+    const parsedSleep = Number.parseFloat(sleepHours)
+    const validSleep =
+      !Number.isNaN(parsedSleep) && parsedSleep >= 0 && parsedSleep <= 24
+        ? Number(parsedSleep.toFixed(1))
+        : undefined
+
+    await addBodyStatusLog({
+      date: statusDate || today,
+      energyLevel,
+      sleepHours: validSleep,
+      moodTags: selectedTags,
+      note: statusNote,
+    })
+
+    setSleepHours('')
+    setSelectedTags([])
+    setStatusNote('')
+    setStatusFeedback(`已记录 ${statusDate || today} 身体状态`)
+    window.setTimeout(() => setStatusFeedback(null), 3000)
   }
 
   return (
@@ -672,6 +803,332 @@ export function ProgressPage() {
           </ul>
         </section>
       )}
+
+      {/* 运动记录卡片 */}
+      <section className="rounded-2xl bg-[#14181F] border border-white/10 p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#34D399]/15 text-[#34D399] border border-[#34D399]/30">
+              <Dumbbell className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-semibold text-white">运动记录</h2>
+              <p className="text-xs text-gray-400">
+                记录日常训练与有氧活动
+              </p>
+            </div>
+          </div>
+
+          <span className="inline-flex items-center rounded-full bg-[#34D399]/15 px-3 py-1 text-xs font-medium text-[#34D399] border border-[#34D399]/30 tabular-nums">
+            本周累计 {weeklyActivityMinutes} 分钟
+          </span>
+        </div>
+
+        <form
+          onSubmit={(e) => void handleSubmitActivity(e)}
+          className="grid grid-cols-1 sm:grid-cols-12 gap-3 mb-4"
+        >
+          <div className="sm:col-span-3">
+            <label className="block text-xs text-gray-400 mb-1.5">日期</label>
+            <input
+              type="date"
+              value={activityDate}
+              onChange={(e) => setActivityDate(e.target.value)}
+              required
+              className="w-full rounded-xl bg-[#090B0E] border border-white/10 px-3 py-2.5 text-sm text-white focus:outline-none focus:border-[#34D399]"
+            />
+          </div>
+          <div className="sm:col-span-3">
+            <label className="block text-xs text-gray-400 mb-1.5">
+              运动名称
+            </label>
+            <input
+              type="text"
+              required
+              value={activityType}
+              onChange={(e) => setActivityType(e.target.value)}
+              placeholder="例如 慢跑 / 力量训练"
+              className="w-full rounded-xl bg-[#090B0E] border border-white/10 px-3 py-2.5 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-[#34D399]"
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <label className="block text-xs text-gray-400 mb-1.5">
+              时长（分钟）
+            </label>
+            <input
+              type="number"
+              min="1"
+              max="600"
+              required
+              value={activityDuration}
+              onChange={(e) => setActivityDuration(e.target.value)}
+              placeholder="30"
+              className="w-full rounded-xl bg-[#090B0E] border border-white/10 px-3 py-2.5 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-[#34D399]"
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <label className="block text-xs text-gray-400 mb-1.5">
+              消耗（kcal）
+            </label>
+            <input
+              type="number"
+              min="0"
+              max="5000"
+              value={activityCalories}
+              onChange={(e) => setActivityCalories(e.target.value)}
+              placeholder="可选"
+              className="w-full rounded-xl bg-[#090B0E] border border-white/10 px-3 py-2.5 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-[#34D399]"
+            />
+          </div>
+          <div className="sm:col-span-2 flex items-end">
+            <button
+              type="submit"
+              className="w-full rounded-xl bg-[#34D399] hover:bg-[#10B981] text-[#090B0E] font-semibold px-4 py-2.5 text-sm transition cursor-pointer"
+            >
+              记录运动
+            </button>
+          </div>
+        </form>
+
+        {activityFeedback && (
+          <p className="mb-3 text-xs text-[#34D399]">{activityFeedback}</p>
+        )}
+
+        {sortedActivities.length === 0 ? (
+          <div className="rounded-xl bg-[#090B0E] border border-dashed border-white/10 py-6 text-center text-xs text-gray-500">
+            还没有运动记录，在上方记下你的第一次训练吧
+          </div>
+        ) : (
+          <ul className="space-y-2">
+            {sortedActivities.map((item) => (
+              <li
+                key={item.id}
+                className="flex items-center justify-between gap-3 rounded-xl bg-[#090B0E] border border-white/5 px-4 py-3 hover:border-white/15 transition"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-medium text-white">
+                      {item.typeName}
+                    </span>
+                    <span className="text-xs text-gray-400 tabular-nums">
+                      {item.date}
+                    </span>
+                  </div>
+                  <p className="text-xs text-gray-400 mt-0.5 tabular-nums">
+                    时长{' '}
+                    <span className="text-[#34D399] font-medium">
+                      {item.durationMin} 分钟
+                    </span>
+                    {item.caloriesBurned !== undefined && (
+                      <>
+                        {' · '}消耗{' '}
+                        <span className="text-[#3B82F6] font-medium">
+                          {item.caloriesBurned} kcal
+                        </span>
+                      </>
+                    )}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    item.id !== undefined && void deleteActivityLog(item.id)
+                  }
+                  aria-label={`删除运动记录：${item.typeName}`}
+                  className="rounded-lg p-1.5 text-gray-500 hover:text-red-400 hover:bg-red-500/10 transition cursor-pointer"
+                  title="删除"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {/* 身体状态卡片 */}
+      <section className="rounded-2xl bg-[#14181F] border border-white/10 p-6">
+        <div className="flex items-center gap-2.5 mb-4">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#3B82F6]/15 text-[#3B82F6] border border-[#3B82F6]/30">
+            <HeartPulse className="w-5 h-5" />
+          </div>
+          <div>
+            <h2 className="text-base font-semibold text-white">身体状态</h2>
+            <p className="text-xs text-gray-400">
+              记录精力评分、睡眠时长与体感标签
+            </p>
+          </div>
+        </div>
+
+        <form
+          onSubmit={(e) => void handleSubmitBodyStatus(e)}
+          className="space-y-4 mb-5"
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+            <div className="sm:col-span-3">
+              <label className="block text-xs text-gray-400 mb-1.5">日期</label>
+              <input
+                type="date"
+                value={statusDate}
+                onChange={(e) => setStatusDate(e.target.value)}
+                required
+                className="w-full rounded-xl bg-[#090B0E] border border-white/10 px-3 py-2.5 text-sm text-white focus:outline-none focus:border-[#34D399]"
+              />
+            </div>
+
+            <div className="sm:col-span-6">
+              <label className="block text-xs text-gray-400 mb-1.5">
+                精力评分（{energyLevel} / 5 · {ENERGY_LABELS[energyLevel]}）
+              </label>
+              <div className="flex items-center gap-1.5 rounded-xl bg-[#090B0E] border border-white/10 px-3 py-2">
+                {([1, 2, 3, 4, 5] as EnergyLevel[]).map((level) => (
+                  <button
+                    key={level}
+                    type="button"
+                    onClick={() => setEnergyLevel(level)}
+                    aria-label={`精力评分 ${level} 分`}
+                    className={`flex-1 inline-flex items-center justify-center gap-1 rounded-lg py-1 text-xs font-medium transition cursor-pointer ${
+                      level <= energyLevel
+                        ? 'bg-[#34D399]/20 text-[#34D399]'
+                        : 'text-gray-500 hover:text-gray-300'
+                    }`}
+                  >
+                    <Star
+                      className={`w-3.5 h-3.5 ${
+                        level <= energyLevel ? 'fill-[#34D399]' : ''
+                      }`}
+                    />
+                    {level}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="sm:col-span-3">
+              <label className="block text-xs text-gray-400 mb-1.5">
+                睡眠时长（小时）
+              </label>
+              <input
+                type="number"
+                step="0.5"
+                min="0"
+                max="24"
+                value={sleepHours}
+                onChange={(e) => setSleepHours(e.target.value)}
+                placeholder="例如 7.5"
+                className="w-full rounded-xl bg-[#090B0E] border border-white/10 px-3 py-2.5 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-[#34D399]"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs text-gray-400 mb-1.5">
+              快捷状态标签（可多选）
+            </label>
+            <div className="flex flex-wrap gap-2">
+              {MOOD_TAG_OPTIONS.map((tag) => {
+                const active = selectedTags.includes(tag)
+                return (
+                  <button
+                    key={tag}
+                    type="button"
+                    onClick={() => toggleMoodTag(tag)}
+                    className={`rounded-full px-3 py-1.5 text-xs font-medium border transition cursor-pointer ${
+                      active
+                        ? 'bg-[#3B82F6]/20 text-[#3B82F6] border-[#3B82F6]/40'
+                        : 'bg-[#090B0E] text-gray-400 border-white/10 hover:text-gray-200'
+                    }`}
+                  >
+                    {tag}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row gap-3">
+            <input
+              type="text"
+              value={statusNote}
+              onChange={(e) => setStatusNote(e.target.value)}
+              placeholder="补充备注（可选，例如：昨晚早睡精神很好）"
+              className="flex-1 rounded-xl bg-[#090B0E] border border-white/10 px-3.5 py-2.5 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-[#34D399]"
+            />
+            <button
+              type="submit"
+              className="rounded-xl bg-[#3B82F6] hover:bg-[#2563EB] text-white font-semibold px-5 py-2.5 text-sm transition cursor-pointer shrink-0"
+            >
+              记录状态
+            </button>
+          </div>
+        </form>
+
+        {statusFeedback && (
+          <p className="mb-3 text-xs text-[#34D399]">{statusFeedback}</p>
+        )}
+
+        {sortedBodyStatuses.length === 0 ? (
+          <div className="rounded-xl bg-[#090B0E] border border-dashed border-white/10 py-6 text-center text-xs text-gray-500">
+            还没有身体状态记录，记下今天的精力和睡眠吧
+          </div>
+        ) : (
+          <ul className="space-y-2">
+            {sortedBodyStatuses.map((item) => (
+              <li
+                key={item.id}
+                className="flex items-start justify-between gap-3 rounded-xl bg-[#090B0E] border border-white/5 px-4 py-3 hover:border-white/15 transition"
+              >
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <span className="text-xs text-gray-400 tabular-nums">
+                      {item.date}
+                    </span>
+                    <span className="inline-flex items-center gap-1 rounded-md bg-[#34D399]/15 px-2 py-0.5 text-xs font-medium text-[#34D399]">
+                      <Star className="w-3 h-3 fill-[#34D399]" />
+                      精力 {item.energyLevel}/5
+                    </span>
+                    {item.sleepHours !== undefined && (
+                      <span className="text-xs text-gray-300 tabular-nums">
+                        睡眠 {item.sleepHours} 小时
+                      </span>
+                    )}
+                  </div>
+
+                  {item.moodTags.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {item.moodTags.map((tag) => (
+                        <span
+                          key={tag}
+                          className="rounded-full bg-[#3B82F6]/15 px-2.5 py-0.5 text-[11px] text-[#3B82F6] border border-[#3B82F6]/25"
+                        >
+                          {tag}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {item.note && (
+                    <p className="text-xs text-gray-400">{item.note}</p>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    item.id !== undefined && void deleteBodyStatusLog(item.id)
+                  }
+                  aria-label={`删除身体状态记录：${item.date}`}
+                  className="rounded-lg p-1.5 text-gray-500 hover:text-red-400 hover:bg-red-500/10 transition cursor-pointer"
+                  title="删除"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </div>
   )
 }

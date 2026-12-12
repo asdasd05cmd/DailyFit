@@ -1,6 +1,8 @@
 import Dexie, { type EntityTable } from 'dexie'
 import type {
+  ActivityLog,
   AiMemory,
+  BodyStatusLog,
   DailyTask,
   FavoriteFood,
   FoodLog,
@@ -18,6 +20,8 @@ export class DailyFitDB extends Dexie {
   foodLogs!: EntityTable<FoodLog, 'id'>
   aiMemories!: EntityTable<AiMemory, 'id'>
   favoriteFoods!: EntityTable<FavoriteFood, 'id'>
+  activityLogs!: EntityTable<ActivityLog, 'id'>
+  bodyStatusLogs!: EntityTable<BodyStatusLog, 'id'>
 
   constructor() {
     super('DailyFitDB')
@@ -39,6 +43,18 @@ export class DailyFitDB extends Dexie {
       foodLogs: '++id, date, mealType, source, createdAt',
       aiMemories: '++id, category, updatedAt',
       favoriteFoods: '++id, name, createdAt',
+    })
+
+    this.version(3).stores({
+      userProfile: '++id, updatedAt',
+      waterLogs: '++id, date, createdAt',
+      dailyTasks: '++id, date, completed, createdAt',
+      weightLogs: '++id, date, createdAt',
+      foodLogs: '++id, date, mealType, source, createdAt',
+      aiMemories: '++id, category, updatedAt',
+      favoriteFoods: '++id, name, createdAt',
+      activityLogs: '++id, date, createdAt',
+      bodyStatusLogs: '++id, date, createdAt',
     })
   }
 }
@@ -334,4 +350,33 @@ export async function saveAiMemory(
     ...memory,
     updatedAt: Date.now(),
   })
+}
+
+export async function addActivityLog(
+  log: Omit<ActivityLog, 'id' | 'createdAt'>,
+): Promise<number | undefined> {
+  return db.activityLogs.add({
+    ...log,
+    typeName: log.typeName.trim(),
+    note: log.note?.trim() ? log.note.trim() : undefined,
+    createdAt: Date.now(),
+  })
+}
+
+export async function deleteActivityLog(id: number): Promise<void> {
+  await db.activityLogs.delete(id)
+}
+
+export async function addBodyStatusLog(
+  log: Omit<BodyStatusLog, 'id' | 'createdAt'>,
+): Promise<number | undefined> {
+  return db.bodyStatusLogs.add({
+    ...log,
+    note: log.note?.trim() ? log.note.trim() : undefined,
+    createdAt: Date.now(),
+  })
+}
+
+export async function deleteBodyStatusLog(id: number): Promise<void> {
+  await db.bodyStatusLogs.delete(id)
 }
