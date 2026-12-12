@@ -111,6 +111,10 @@ export function extractGeminiText(data: GeminiApiResponse): string {
     .trim()
 }
 
+export function isGeminiTruncated(data: GeminiApiResponse): boolean {
+  return data.candidates?.[0]?.finishReason === 'MAX_TOKENS'
+}
+
 export async function callGemini(
   options: CallGeminiOptions,
 ): Promise<GeminiApiResponse> {
@@ -187,7 +191,7 @@ export async function testGeminiConnection(
       ],
       generationConfig: {
         temperature: 0,
-        maxOutputTokens: 16,
+        maxOutputTokens: 512,
       },
     })
 

@@ -174,39 +174,59 @@ interface ExtractedMemoryItem {
 
 function parseExtractedMemories(rawText: string): ExtractedMemoryItem[] {
   const cleaned = rawText
-    .replace(/^```(?:json)?\s*/i, '')
-    .replace(/\s*```$/i, '')
+    .replace(/```(?:json)?\s*/gi, '')
+    .replace(/```/g, '')
     .trim()
 
-  const arrayMatch = cleaned.match(/\[[\s\S]*\]/)
-  if (!arrayMatch) return []
+  if (!cleaned) return []
 
+  let candidateList: unknown = null
   try {
-    const parsed: unknown = JSON.parse(arrayMatch[0])
-    if (!Array.isArray(parsed)) return []
-
-    return parsed
-      .filter((item): item is Record<string, unknown> =>
-        Boolean(item && typeof item === 'object'),
-      )
-      .map((item) => {
-        const rawCat =
-          typeof item.category === 'string' ? item.category.trim() : ''
-        const content =
-          typeof item.content === 'string' ? item.content.trim() : ''
-        if (!VALID_CATEGORIES.has(rawCat) || content.length < 4) {
-          return null
-        }
-        return {
-          category: rawCat as AiMemoryCategory,
-          content: content.slice(0, 80),
-        }
-      })
-      .filter((item): item is ExtractedMemoryItem => item !== null)
-      .slice(0, 2)
+    const direct: unknown = JSON.parse(cleaned)
+    if (Array.isArray(direct)) {
+      candidateList = direct
+    } else if (
+      direct &&
+      typeof direct === 'object' &&
+      'memories' in direct &&
+      Array.isArray((direct as { memories: unknown }).memories)
+    ) {
+      candidateList = (direct as { memories: unknown }).memories
+    }
   } catch {
+    const arrayMatch = cleaned.match(/\[[\s\S]*\]/)
+    if (arrayMatch) {
+      try {
+        candidateList = JSON.parse(arrayMatch[0])
+      } catch {
+        candidateList = null
+      }
+    }
+  }
+
+  if (!Array.isArray(candidateList)) {
     return []
   }
+
+  return candidateList
+    .filter((item): item is Record<string, unknown> =>
+      Boolean(item && typeof item === 'object'),
+    )
+    .map((item) => {
+      const rawCat =
+        typeof item.category === 'string' ? item.category.trim() : ''
+      const content =
+        typeof item.content === 'string' ? item.content.trim() : ''
+      if (!VALID_CATEGORIES.has(rawCat) || content.length < 2) {
+        return null
+      }
+      return {
+        category: rawCat as AiMemoryCategory,
+        content: content.slice(0, 80),
+      }
+    })
+    .filter((item): item is ExtractedMemoryItem => item !== null)
+    .slice(0, 2)
 }
 
 /**
@@ -248,13 +268,19 @@ ${existingBrief}
       contents: [{ role: 'user', parts: [{ text: prompt }] }],
       generationConfig: {
         temperature: 0.1,
-        maxOutputTokens: 256,
+        maxOutputTokens: 2048,
+        responseMimeType: 'application/json',
       },
     })
 
     const rawText = extractGeminiText(response)
     const extracted = parseExtractedMemories(rawText)
-    if (extracted.length === 0) return []
+    if (extracted.length === 0) {
+      if (rawText && rawText.trim() !== '[]') {
+        console.warn('[DailyFit Memory] 未解析出有效记忆，原始输出：', rawText)
+      }
+      return []
+    }
 
     const saved: AiMemory[] = []
     const currentAll = await db.aiMemories.toArray()
@@ -294,7 +320,8 @@ ${existingBrief}
     }
 
     return saved
-  } catch {
+  } catch (err) {
+    console.warn('[DailyFit Memory] 自动提炼长期记忆失败：', err)
     return []
   }
 }

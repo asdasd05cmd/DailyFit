@@ -84,6 +84,7 @@ export function ChatPage({ onNavigateToProfile }: ChatPageProps) {
   const [isCompressing, setIsCompressing] = useState(false)
   const [isSending, setIsSending] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [memoryToast, setMemoryToast] = useState<string | null>(null)
 
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
@@ -181,7 +182,18 @@ export function ChatPage({ onNavigateToProfile }: ChatPageProps) {
       })
 
       // 对话完成后在后台轻量提炼值得长期记住的习惯/偏好/目标（不阻塞主界面）
-      void extractAndSaveMemories(userText, parsed.displayText)
+      void extractAndSaveMemories(userText, parsed.displayText).then(
+        (savedMemories) => {
+          if (savedMemories.length > 0) {
+            const summary = savedMemories.map((m) => m.content).join(' / ')
+            const msg = `🧠 已自动记住：${summary}`
+            setMemoryToast(msg)
+            window.setTimeout(() => {
+              setMemoryToast((curr) => (curr === msg ? null : curr))
+            }, 6000)
+          }
+        },
+      )
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : '请求 AI 失败，请检查网络或密钥设置',
@@ -385,6 +397,21 @@ export function ChatPage({ onNavigateToProfile }: ChatPageProps) {
 
           <div ref={bottomRef} />
         </div>
+
+        {/* 自动记住长期记忆轻提示胶囊 */}
+        {memoryToast && (
+          <div className="mx-4 mb-3 flex items-center justify-between gap-2 rounded-full bg-[#34D399]/15 border border-[#34D399]/35 px-4 py-2 text-xs font-medium text-[#34D399]">
+            <span className="truncate">{memoryToast}</span>
+            <button
+              type="button"
+              onClick={() => setMemoryToast(null)}
+              aria-label="关闭记忆提示"
+              className="text-[#34D399]/70 hover:text-[#34D399] shrink-0 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
 
         {/* 错误提示条 */}
         {errorMsg && (

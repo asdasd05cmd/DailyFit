@@ -33,7 +33,11 @@ import {
 } from '../db/dailyfitDb'
 import type { MealType } from '../types/dailyfit'
 import { getLocalDateString } from '../utils/date'
-import { callGemini, extractGeminiText } from '../utils/geminiClient'
+import {
+  callGemini,
+  extractGeminiText,
+  isGeminiTruncated,
+} from '../utils/geminiClient'
 import {
   getMemoryCategoryMeta,
   selectRelevantMemories,
@@ -321,13 +325,17 @@ ${memoryText}`
         contents: [{ role: 'user', parts: [{ text: prompt }] }],
         generationConfig: {
           temperature: 0.6,
-          maxOutputTokens: 220,
+          maxOutputTokens: 2048,
         },
       })
 
+      if (isGeminiTruncated(response)) {
+        throw new Error('AI 点评输出未完整结束，请点击“生成 AI 深度点评”重试')
+      }
+
       const text = extractGeminiText(response).replace(/\*\*/g, '').trim()
-      if (!text) {
-        throw new Error('AI 未返回有效点评，请重试')
+      if (!text || text.length < 10) {
+        throw new Error('AI 未返回完整点评，请重试')
       }
 
       const cached: CachedDailyInsight = {

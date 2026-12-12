@@ -4,7 +4,7 @@
 
 ## 当前状态概览
 - **最近更新时间**：2026-12-12
-- **当前阶段**：第七阶段第 2 步（独立 AI 长期记忆系统 + 首页 AI 营养提醒）已完成
+- **当前阶段**：第七阶段第 2 步 Bug 修复（`maxOutputTokens` 放宽 + 长期记忆提炼加固 + 首页 AI 深度点评防截断）已完成并通过浏览器实测
 
 ---
 
@@ -13,43 +13,30 @@
 ### 阶段 1~6：基础架构、本地数据库、5 大页面与 Gemini 图文对话
 - 完成 Tailwind CSS v4 深色科技风基础配置、Dexie `version(4)` 10 张本地数据表、5 大响应式导航、首页仪表盘、营养管理与常用食物收藏、趋势页每周柱状图/体重折线图/运动与身体状态/Open-Meteo 实时天气与运动指导、个人设置与 JSON 备份恢复、Vercel/Vite 双端 Gemini 安全代理（兼容 `AQ.` 密钥与 Windows 系统代理转发）及 `ChatPage` 图文持久化对话。
 
-### 第七阶段第 1 步：AI 结构化确认卡片、一键入库与聊天排版优化
-- 实现 `dailyfit-record` 结构化 JSON 解析、`SimpleMarkdown` 安全渲染与 `AiRecordCard` 可微调一键入库/修改/重新分析卡片。
-
-### 第七阶段第 2 步：独立 AI 长期记忆系统与首页 AI 营养提醒
-- 新建长期记忆管理引擎 `src/utils/memoryManager.ts`：
-  - 规范 `AiMemoryCategory` 6 大分类：`habit`（饮食习惯）、`favorite`（常吃食物）、`nutrition`（营养特点）、`goal`（长期目标）、`summary`（历史总结）、`preference`（个人偏好/忌口）。
-  - 实现 `selectRelevantMemories(queryText, allMemories, limit = 10)`：优先保留 `goal / preference / summary` 核心画像，并结合当前对话关键词命中度筛选最相关记忆，严格控制上下文长度。
-  - 实现 `extractAndSaveMemories(userText, assistantText)`：对话结束后后台轻量异步调用 Gemini（低 token JSON 数组输出），提炼 0–2 条长期特征并与现有 `aiMemories` 去重合并写入 Dexie。
-  - 已在 `src/utils/nutritionPrompt.ts` 与 `src/pages/ChatPage.tsx` 中接入相关记忆注入与后台自动提炼。
-- 在 `src/pages/ProfilePage.tsx` 新增 **“AI 长期记忆管理”** 面板：
-  - 按分类标签与更新时间展示所有 `aiMemories`，支持手动新增、在线编辑分类与内容、删除单条记忆。
-  - 确认全库 JSON 导出（`exportAllData`）与覆盖恢复（`importAllData`）完整包含 `aiMemories` 表，并在恢复确认统计中计入记忆条数。
-- 在 `src/pages/DashboardPage.tsx` 补全 **“AI 营养提醒”** 真实卡片：
-  - 基于今日 `foodLogs`、`waterLogs` 与 `userProfile` 实时生成温和专业的本地提醒（零 API 消耗）。
-  - 提供 **“生成 AI 深度点评”** 按钮，调用 Gemini 结合相关长期记忆生成今日个性化建议，并按日缓存于 `localStorage`。
-- 已通过 `npm run build` 类型检查与打包构建（零报错）。
+### 第七阶段第 1~2 步及 Bug 修复：AI 结构化卡片、长期记忆系统与首页 AI 营养提醒
+- 完成 `dailyfit-record` 结构化确认卡片（`AiRecordCard`）与轻量安全 Markdown 渲染（`SimpleMarkdown`）。
+- 完成独立长期记忆引擎（`src/utils/memoryManager.ts`）、个人设置页“AI 长期记忆管理”面板及首页“AI 营养提醒”卡片。
+- **第 7 阶段实测 Bug 修复**：
+  1. 针对 `gemini-3.8-flash` thinking token 占用输出额度的问题，将长期记忆提炼与首页 AI 深度点评的 `maxOutputTokens` 统一提高至 `2048`（连接测试提高至 `512`）。
+  2. 加固 `extractAndSaveMemories()`：启用 `responseMimeType: 'application/json'` 并兼容剥离代码围栏与对象包装，失败时输出 `console.warn`；在 `ChatPage.tsx` 新增 `🧠 已自动记住：...` 轻提示胶囊。
+  3. 新增 `isGeminiTruncated()` 检查 `finishReason === 'MAX_TOKENS'`，确保首页 AI 深度点评若异常截断或失败时绝不写入本地缓存。
+  4. 已通过 `npm run build` 与浏览器真实端到端自测：发送“记住我不吃香菜，早餐习惯喝黑咖啡”后，`ProfilePage` 真实写入 2 条记忆；首页“重新生成 AI 点评”返回完整中文建议不再截断。
 
 ---
 
 ## 新增或修改的核心文件
-- `src/types/dailyfit.ts`：**修改**，新增 `AiMemoryCategory` 联合类型并规范 `AiMemory.category`。
-- `src/db/dailyfitDb.ts`：**修改**，新增 `deleteAiMemory(id)` 方法。
-- `src/utils/memoryManager.ts`：**新增**，6 大记忆分类元数据、`selectRelevantMemories` 相关性筛选与 `extractAndSaveMemories` 后台提炼去重合并引擎。
-- `src/utils/nutritionPrompt.ts`：**修改**，在 `systemInstruction` 中注入筛选后的相关长期记忆。
-- `src/pages/ChatPage.tsx`：**修改**，发送对话前筛选注入相关记忆，回复完成后异步提炼长期记忆。
-- `src/pages/ProfilePage.tsx`：**修改**，新增“AI 长期记忆管理”面板（列表、手动新增、编辑、删除）并更新备份条数统计。
-- `src/pages/DashboardPage.tsx`：**修改**，新增“AI 营养提醒”卡片（实时本地提醒 + 一键生成并按日缓存 AI 深度点评）。
-- `HANDOFF.md`：**更新**，记录第七阶段第 2 步完成情况。
+- `src/utils/geminiClient.ts`：**修改**，新增 `isGeminiTruncated()` 截断检测，并将 `testGeminiConnection` 的 `maxOutputTokens` 提升至 `512`。
+- `src/utils/memoryManager.ts`：**修改**，将 `maxOutputTokens` 提升至 `2048`、启用 `responseMimeType: 'application/json'`、加固 JSON 提取逻辑并补充 `console.warn` 排查日志。
+- `src/pages/ChatPage.tsx`：**修改**，新增长期记忆自动保存后的轻提示胶囊。
+- `src/pages/DashboardPage.tsx`：**修改**，将 AI 深度点评 `maxOutputTokens` 提升至 `2048`，并增加截断检测防止缓存半截错误文本。
+- `HANDOFF.md`：**更新**，记录本次 Bug 修复与浏览器自测结果。
 
 ---
 
 ## 数据结构变化（DailyFitDB v4）
-- 数据库保持 `version(4)`（10 张表结构与索引不变）。
-- `aiMemories.category` 规范为 `habit | favorite | nutrition | goal | summary | preference`。
-- 新增 `localStorage` 缓存键：`dailyfit_ai_daily_insight_v1`（按日缓存首页 AI 深度点评）。
+- 数据库保持 `version(4)` 不变。
 
 ---
 
 ## 下一步待办
-- 等待用户指定下一个具体小步骤（例如：启动本地服务实测长期记忆与首页点评，或进入第八阶段部署上线至 Vercel）。
+- 等待用户指定下一个具体小步骤（例如：第八阶段——部署上线至 Vercel 与最终体验打磨）。
