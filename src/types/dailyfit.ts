@@ -67,3 +67,15 @@ export interface AiMemory {
   content: string
   updatedAt: number
 }
+
+/** 常用食物收藏（用于一键快速记录） */
+export interface FavoriteFood {
+  id?: number
+  name: string
+  defaultCalories: number
+  proteinG: number
+  fatG: number
+  carbsG: number
+  unitLabel?: string
+  createdAt: number
+}

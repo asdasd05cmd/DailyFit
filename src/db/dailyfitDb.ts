@@ -2,6 +2,7 @@ import Dexie, { type EntityTable } from 'dexie'
 import type {
   AiMemory,
   DailyTask,
+  FavoriteFood,
   FoodLog,
   UserProfile,
   WaterLog,
@@ -16,6 +17,7 @@ export class DailyFitDB extends Dexie {
   weightLogs!: EntityTable<WeightLog, 'id'>
   foodLogs!: EntityTable<FoodLog, 'id'>
   aiMemories!: EntityTable<AiMemory, 'id'>
+  favoriteFoods!: EntityTable<FavoriteFood, 'id'>
 
   constructor() {
     super('DailyFitDB')
@@ -27,6 +29,16 @@ export class DailyFitDB extends Dexie {
       weightLogs: '++id, date, createdAt',
       foodLogs: '++id, date, mealType, source, createdAt',
       aiMemories: '++id, category, updatedAt',
+    })
+
+    this.version(2).stores({
+      userProfile: '++id, updatedAt',
+      waterLogs: '++id, date, createdAt',
+      dailyTasks: '++id, date, completed, createdAt',
+      weightLogs: '++id, date, createdAt',
+      foodLogs: '++id, date, mealType, source, createdAt',
+      aiMemories: '++id, category, updatedAt',
+      favoriteFoods: '++id, name, createdAt',
     })
   }
 }
@@ -41,8 +53,9 @@ export function getTodayDateString(): string {
 let initPromise: Promise<void> | null = null
 
 /**
- * 首次打开应用时初始化默认数据：
- * 如果 userProfile 为空，则写入默认健康目标（2000 kcal / 2000 ml）和 3 条今日默认任务。
+ * 首次打开应用或升级数据库后初始化默认数据：
+ * 1. 若 userProfile 为空，写入默认健康目标和 3 条今日默认任务。
+ * 2. 若 favoriteFoods 为空，写入 5 条常见默认收藏食物。
  * 通过事务与共享 Promise 防止 React StrictMode 下重复写入。
  */
 export function ensureInitialData(): Promise<void> {
@@ -51,48 +64,103 @@ export function ensureInitialData(): Promise<void> {
   }
 
   initPromise = db
-    .transaction('rw', db.userProfile, db.dailyTasks, async () => {
-      const profileCount = await db.userProfile.count()
-      if (profileCount > 0) {
-        return
-      }
+    .transaction(
+      'rw',
+      db.userProfile,
+      db.dailyTasks,
+      db.favoriteFoods,
+      async () => {
+        const now = Date.now()
+        const today = getTodayDateString()
 
-      const now = Date.now()
-      const today = getTodayDateString()
+        const profileCount = await db.userProfile.count()
+        if (profileCount === 0) {
+          await db.userProfile.add({
+            heightCm: 170,
+            currentWeightKg: 65,
+            targetWeightKg: 60,
+            dailyCalorieTarget: 2000,
+            dailyProteinTargetG: 130,
+            dailyFatTargetG: 65,
+            dailyCarbsTargetG: 225,
+            dailyWaterTargetMl: 2000,
+            updatedAt: now,
+          })
 
-      await db.userProfile.add({
-        heightCm: 170,
-        currentWeightKg: 65,
-        targetWeightKg: 60,
-        dailyCalorieTarget: 2000,
-        dailyProteinTargetG: 130,
-        dailyFatTargetG: 65,
-        dailyCarbsTargetG: 225,
-        dailyWaterTargetMl: 2000,
-        updatedAt: now,
-      })
+          await db.dailyTasks.bulkAdd([
+            {
+              date: today,
+              title: '今日饮水达到 2000 ml',
+              completed: false,
+              createdAt: now,
+            },
+            {
+              date: today,
+              title: '记录三餐饮食与热量摄入',
+              completed: false,
+              createdAt: now + 1,
+            },
+            {
+              date: today,
+              title: '完成 30 分钟轻度有氧或拉伸',
+              completed: false,
+              createdAt: now + 2,
+            },
+          ])
+        }
 
-      await db.dailyTasks.bulkAdd([
-        {
-          date: today,
-          title: '今日饮水达到 2000 ml',
-          completed: false,
-          createdAt: now,
-        },
-        {
-          date: today,
-          title: '记录三餐饮食与热量摄入',
-          completed: false,
-          createdAt: now + 1,
-        },
-        {
-          date: today,
-          title: '完成 30 分钟轻度有氧或拉伸',
-          completed: false,
-          createdAt: now + 2,
-        },
-      ])
-    })
+        const favoriteCount = await db.favoriteFoods.count()
+        if (favoriteCount === 0) {
+          await db.favoriteFoods.bulkAdd([
+            {
+              name: '水煮鸡蛋',
+              defaultCalories: 75,
+              proteinG: 6.5,
+              fatG: 5,
+              carbsG: 0.6,
+              unitLabel: '1 个（约50g）',
+              createdAt: now,
+            },
+            {
+              name: '香煎鸡胸肉',
+              defaultCalories: 165,
+              proteinG: 31,
+              fatG: 3.6,
+              carbsG: 0,
+              unitLabel: '100g',
+              createdAt: now + 1,
+            },
+            {
+              name: '纯牛奶',
+              defaultCalories: 150,
+              proteinG: 8,
+              fatG: 8,
+              carbsG: 12,
+              unitLabel: '1 盒（250ml）',
+              createdAt: now + 2,
+            },
+            {
+              name: '蒸米饭',
+              defaultCalories: 174,
+              proteinG: 3.9,
+              fatG: 0.5,
+              carbsG: 38.5,
+              unitLabel: '1 碗（150g）',
+              createdAt: now + 3,
+            },
+            {
+              name: '香蕉',
+              defaultCalories: 95,
+              proteinG: 1.1,
+              fatG: 0.3,
+              carbsG: 24,
+              unitLabel: '1 根（约100g）',
+              createdAt: now + 4,
+            },
+          ])
+        }
+      },
+    )
     .catch((error) => {
       initPromise = null
       throw error
@@ -224,6 +292,35 @@ export async function addFoodLog(
     ...log,
     createdAt: Date.now(),
   })
+}
+
+export async function updateFoodLog(
+  id: number,
+  updates: Partial<Omit<FoodLog, 'id' | 'createdAt'>>,
+): Promise<number> {
+  return db.foodLogs.update(id, updates)
+}
+
+export async function deleteFoodLog(id: number): Promise<void> {
+  await db.foodLogs.delete(id)
+}
+
+export async function getFavoriteFoods(): Promise<FavoriteFood[]> {
+  return db.favoriteFoods.orderBy('createdAt').toArray()
+}
+
+export async function addFavoriteFood(
+  food: Omit<FavoriteFood, 'id' | 'createdAt'>,
+): Promise<number | undefined> {
+  return db.favoriteFoods.add({
+    ...food,
+    unitLabel: food.unitLabel?.trim() ? food.unitLabel.trim() : undefined,
+    createdAt: Date.now(),
+  })
+}
+
+export async function deleteFavoriteFood(id: number): Promise<void> {
+  await db.favoriteFoods.delete(id)
 }
 
 export async function getAiMemories(): Promise<AiMemory[]> {

@@ -24,3 +24,14 @@ export function formatShortDate(dateStr: string): string {
   }
   return `${parts[1]}/${parts[2]}`
 }
+
+/** 在本地时区下对 YYYY-MM-DD 字符串增减天数 */
+export function shiftDateString(dateStr: string, offsetDays: number): string {
+  const parts = dateStr.split('-').map(Number)
+  if (parts.length !== 3 || parts.some(Number.isNaN)) {
+    return getLocalDateString()
+  }
+  const [year, month, day] = parts
+  const shifted = new Date(year, month - 1, day + offsetDays)
+  return getLocalDateString(shifted)
+}
