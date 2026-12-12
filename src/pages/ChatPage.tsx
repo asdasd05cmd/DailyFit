@@ -24,6 +24,9 @@ import {
   clearChatMessages,
   db,
 } from '../db/dailyfitDb'
+import { AiRecordCard } from '../components/AiRecordCard'
+import { SimpleMarkdown } from '../components/SimpleMarkdown'
+import type { AiRecordProposal } from '../types/dailyfit'
 import { getLocalDateString } from '../utils/date'
 import {
   callGemini,
@@ -38,6 +41,7 @@ import {
 import {
   buildGeminiContents,
   buildNutritionSystemInstruction,
+  parseDailyFitRecordFromReply,
 } from '../utils/nutritionPrompt'
 
 interface ChatPageProps {
@@ -77,6 +81,7 @@ export function ChatPage({ onNavigateToProfile }: ChatPageProps) {
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
 
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const bottomRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
@@ -150,13 +155,17 @@ export function ChatPage({ onNavigateToProfile }: ChatPageProps) {
         },
       })
 
-      const replyText =
+      const rawReplyText =
         extractGeminiText(response) ||
         '我收到了你的消息，但这次没有生成有效文本回复，请再试一次。'
 
+      const parsed = parseDailyFitRecordFromReply(rawReplyText)
+
       await addChatMessage({
         role: 'assistant',
-        text: replyText,
+        text: parsed.displayText,
+        proposal: parsed.proposal,
+        savedStatus: parsed.proposal ? 'pending' : undefined,
       })
     } catch (err) {
       setErrorMsg(
@@ -184,17 +193,31 @@ export function ChatPage({ onNavigateToProfile }: ChatPageProps) {
     await clearChatMessages()
   }
 
+  function handleReanalyze(proposal: AiRecordProposal) {
+    const summary =
+      proposal.kind === 'food'
+        ? proposal.items
+            .map((i) => `${i.name}(${i.calories}kcal)`)
+            .join('、')
+        : `${proposal.typeName}(${proposal.durationMin}分钟)`
+
+    setInputText(
+      `请帮我重新分析刚才这条记录（${summary}），我补充说明一下细节：`,
+    )
+    textareaRef.current?.focus()
+  }
+
   const chatList = messages ?? []
 
   return (
     <div className="flex flex-col space-y-4">
-      {/* 顶部标题栏 */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p className="text-xs uppercase tracking-wider text-gray-400">
-            智能营养师 · 当前模型 {currentModel}
+      {/* 顶部标题栏（防窄屏裁切） */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0 flex-1">
+          <p className="text-xs uppercase tracking-wider text-gray-400 truncate">
+            智能营养师 · {currentModel}
           </p>
-          <h1 className="text-2xl font-bold tracking-tight text-white mt-1">
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white mt-0.5 truncate">
             AI 营养对话
           </h1>
         </div>
@@ -203,7 +226,7 @@ export function ChatPage({ onNavigateToProfile }: ChatPageProps) {
           type="button"
           onClick={() => void handleClearChat()}
           disabled={chatList.length === 0 || isSending}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-white/5 hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed text-gray-300 border border-white/10 px-3.5 py-2 text-xs font-medium transition cursor-pointer"
+          className="inline-flex shrink-0 whitespace-nowrap items-center gap-1.5 rounded-xl bg-white/5 hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed text-gray-300 border border-white/10 px-3 py-2 text-xs font-medium transition cursor-pointer"
         >
           <Trash2 className="w-3.5 h-3.5" />
           清空对话
@@ -294,22 +317,39 @@ export function ChatPage({ onNavigateToProfile }: ChatPageProps) {
                   </div>
 
                   <div
-                    className={`max-w-[82%] sm:max-w-[75%] rounded-2xl px-4 py-3 text-sm leading-relaxed space-y-2.5 ${
-                      isUser
-                        ? 'bg-[#34D399]/15 border border-[#34D399]/30 text-gray-100 rounded-tr-sm'
-                        : 'bg-[#090B0E] border border-white/10 text-gray-200 rounded-tl-sm'
+                    className={`max-w-[85%] sm:max-w-[78%] min-w-0 ${
+                      isUser ? '' : 'flex-1 sm:flex-initial'
                     }`}
                   >
-                    {msg.imageDataUrl && (
-                      <img
-                        src={msg.imageDataUrl}
-                        alt="用户上传的图片"
-                        className="max-h-56 w-auto rounded-xl border border-white/10 object-cover"
+                    <div
+                      className={`rounded-2xl px-4 py-3 text-sm leading-relaxed space-y-2.5 ${
+                        isUser
+                          ? 'bg-[#34D399]/15 border border-[#34D399]/30 text-gray-100 rounded-tr-sm'
+                          : 'bg-[#090B0E] border border-white/10 text-gray-200 rounded-tl-sm'
+                      }`}
+                    >
+                      {msg.imageDataUrl && (
+                        <img
+                          src={msg.imageDataUrl}
+                          alt="用户上传的图片"
+                          className="max-h-56 w-auto rounded-xl border border-white/10 object-cover"
+                        />
+                      )}
+                      {isUser ? (
+                        <p className="whitespace-pre-wrap break-words">
+                          {msg.text}
+                        </p>
+                      ) : (
+                        <SimpleMarkdown text={msg.text} />
+                      )}
+                    </div>
+
+                    {!isUser && msg.proposal && (
+                      <AiRecordCard
+                        message={msg}
+                        onReanalyze={handleReanalyze}
                       />
                     )}
-                    <p className="whitespace-pre-wrap break-words">
-                      {msg.text}
-                    </p>
                   </div>
                 </div>
               )
@@ -407,14 +447,15 @@ export function ChatPage({ onNavigateToProfile }: ChatPageProps) {
             </button>
 
             <textarea
+              ref={textareaRef}
               rows={1}
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
               onKeyDown={handleKeyDown}
               disabled={isSending}
-              placeholder="输入饮食/运动问题，或点击左侧按钮上传食物照片..."
+              placeholder="输入饮食或运动描述，或上传照片..."
               aria-label="输入聊天消息"
-              className="flex-1 max-h-32 min-h-[44px] resize-none rounded-xl bg-[#14181F] border border-white/10 px-3.5 py-2.5 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-[#34D399]"
+              className="flex-1 max-h-32 min-h-[44px] resize-none overflow-y-auto rounded-xl bg-[#14181F] border border-white/10 px-3.5 py-2.5 text-sm leading-snug text-white placeholder-gray-500 focus:outline-none focus:border-[#34D399]"
             />
 
             <button

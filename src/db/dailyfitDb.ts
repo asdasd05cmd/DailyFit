@@ -382,6 +382,13 @@ export async function deleteActivityLog(id: number): Promise<void> {
   await db.activityLogs.delete(id)
 }
 
+export async function updateActivityLog(
+  id: number,
+  updates: Partial<Omit<ActivityLog, 'id' | 'createdAt'>>,
+): Promise<number> {
+  return db.activityLogs.update(id, updates)
+}
+
 export async function addBodyStatusLog(
   log: Omit<BodyStatusLog, 'id' | 'createdAt'>,
 ): Promise<number | undefined> {
@@ -403,6 +410,13 @@ export async function addChatMessage(
     ...message,
     createdAt: Date.now(),
   })
+}
+
+export async function updateChatMessage(
+  id: number,
+  updates: Partial<Omit<ChatMessage, 'id' | 'createdAt'>>,
+): Promise<number> {
+  return db.chatMessages.update(id, updates)
 }
 
 export async function clearChatMessages(): Promise<void> {

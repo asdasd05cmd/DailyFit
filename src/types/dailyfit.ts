@@ -116,11 +116,40 @@ export interface BodyStatusLog {
 
 export type ChatRole = 'user' | 'assistant'
 
+export interface FoodRecordDraftItem {
+  name: string
+  portionDesc?: string
+  calories: number
+  proteinG: number
+  fatG: number
+  carbsG: number
+}
+
+export interface AiFoodRecordProposal {
+  kind: 'food'
+  mealType: MealType
+  items: FoodRecordDraftItem[]
+  confidenceNote?: string
+}
+
+export interface AiActivityRecordProposal {
+  kind: 'activity'
+  typeName: string
+  durationMin: number
+  caloriesBurned?: number
+  note?: string
+}
+
+export type AiRecordProposal = AiFoodRecordProposal | AiActivityRecordProposal
+
 /** AI 营养师聊天记录 */
 export interface ChatMessage {
   id?: number
   role: ChatRole
   text: string
   imageDataUrl?: string
+  proposal?: AiRecordProposal
+  savedStatus?: 'pending' | 'saved'
+  savedIds?: number[]
   createdAt: number
 }

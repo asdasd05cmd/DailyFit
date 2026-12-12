@@ -1,6 +1,11 @@
 import type {
+  AiActivityRecordProposal,
+  AiFoodRecordProposal,
+  AiRecordProposal,
   ChatMessage,
   FoodLog,
+  FoodRecordDraftItem,
+  MealType,
   UserProfile,
   WaterLog,
 } from '../types/dailyfit'
@@ -8,6 +13,7 @@ import type { GeminiContent, GeminiPart } from './geminiClient'
 import { getLocalDateString } from './date'
 
 const MAX_HISTORY_MESSAGES = 12
+const VALID_MEAL_TYPES: MealType[] = ['breakfast', 'lunch', 'dinner', 'snack']
 
 export interface DailyContextSummary {
   profile?: UserProfile
@@ -17,7 +23,7 @@ export interface DailyContextSummary {
 
 /**
  * 构建 Friendly-Professional 风格的 AI 营养师系统提示词，
- * 并注入用户目标与今日饮食/饮水实时背景。
+ * 支持在信息明确时附加 ```dailyfit-record``` 结构化确认卡片数据。
  */
 export function buildNutritionSystemInstruction(
   context: DailyContextSummary,
@@ -61,13 +67,45 @@ export function buildNutritionSystemInstruction(
 2. 适度主动：当结合今日背景发现明显营养或饮水缺口（例如蛋白质偏低、饮水明显不足）时，用温和鼓励的语气顺带提醒。
 3. 回复结构清晰，必要时使用简短要点，方便手机阅读。
 
-【图片识别规范】
-1. 识别食物图片时：
-   - 列出你看到的食物名称，并给出热量（kcal）以及蛋白质、碳水、脂肪（g）的参考数值。
-   - **明确区分“估算值”与“精确值”**（如果来自营养成分表标签可标明较精确，如果靠肉眼看图则明确说明是估算范围）。
-   - 若分量（克数/碗数）、隐藏配料（酱汁、勾芡、油量）或烹饪方式（清蒸/油煎/红烧）不确定，**必须主动礼貌追问确认**。
-2. 识别运动 App 总结截图时：
-   - 提取运动项目、运动时长（分钟）、消耗热量（kcal）及关键数据（如配速/心率若有），并给出简短的肯定或练后补水/补蛋白建议。
+【图片与饮食/运动识别规范】
+1. 当用户发来食物文字或图片，但关键信息（如分量、食材或烹饪方式）仍明显不确定、无法合理估算时：
+   - 先用自然语言礼貌追问确认，**此时不要输出 dailyfit-record 代码块**。
+2. 当信息已经足够合理估算（或用户补充确认后，或用户明确要求生成记录卡片），在自然语言回复末尾**附加一个约定格式的 JSON 代码块**（前端会自动把它渲染成可微调、可一键保存的交互卡片）：
+
+饮食记录格式（kind 固定为 "food"，mealType 必须是 "breakfast" | "lunch" | "dinner" | "snack" 之一）：
+\`\`\`dailyfit-record
+{
+  "kind": "food",
+  "mealType": "lunch",
+  "items": [
+    {
+      "name": "清蒸鸡胸肉",
+      "portionDesc": "150g",
+      "calories": 248,
+      "proteinG": 46.5,
+      "fatG": 5.4,
+      "carbsG": 0
+    }
+  ],
+  "confidenceNote": "热量与营养素按常规清蒸做法估算，可在下方微调后保存"
+}
+\`\`\`
+
+运动记录格式（kind 固定为 "activity"）：
+\`\`\`dailyfit-record
+{
+  "kind": "activity",
+  "typeName": "户外慢跑",
+  "durationMin": 30,
+  "caloriesBurned": 260,
+  "note": "配速平稳"
+}
+\`\`\`
+
+注意：
+- 代码块必须使用 \`\`\`dailyfit-record 包裹，内容必须是严格合法的 JSON（不能有注释或尾逗号），所有数字字段必须是纯数字（不带单位）。
+- 仅在记录饮食或运动时输出该代码块；普通闲聊或营养知识问答不要输出代码块。
+- 明确区分“估算值”与“精确值”。
 
 【安全红线】
 - 绝对不提供医疗诊断或替代医生处方。
@@ -83,9 +121,118 @@ ${todaySection}`
   }
 }
 
+function toSafeNumber(value: unknown, decimals: number = 1): number {
+  const num = typeof value === 'number' ? value : Number.parseFloat(String(value))
+  if (!Number.isFinite(num) || num < 0) return 0
+  return decimals === 0 ? Math.round(num) : Number(num.toFixed(decimals))
+}
+
+function normalizeProposal(raw: unknown): AiRecordProposal | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const obj = raw as Record<string, unknown>
+
+  if (obj.kind === 'food' && Array.isArray(obj.items)) {
+    const mealTypeRaw = typeof obj.mealType === 'string' ? obj.mealType : ''
+    const mealType: MealType = VALID_MEAL_TYPES.includes(
+      mealTypeRaw as MealType,
+    )
+      ? (mealTypeRaw as MealType)
+      : 'lunch'
+
+    const items: FoodRecordDraftItem[] = obj.items
+      .filter((item): item is Record<string, unknown> =>
+        Boolean(item && typeof item === 'object'),
+      )
+      .map((item) => ({
+        name:
+          typeof item.name === 'string' && item.name.trim()
+            ? item.name.trim()
+            : '未命名食物',
+        portionDesc:
+          typeof item.portionDesc === 'string' && item.portionDesc.trim()
+            ? item.portionDesc.trim()
+            : undefined,
+        calories: toSafeNumber(item.calories, 0),
+        proteinG: toSafeNumber(item.proteinG, 1),
+        fatG: toSafeNumber(item.fatG, 1),
+        carbsG: toSafeNumber(item.carbsG, 1),
+      }))
+
+    if (items.length === 0) return undefined
+
+    const proposal: AiFoodRecordProposal = {
+      kind: 'food',
+      mealType,
+      items,
+      confidenceNote:
+        typeof obj.confidenceNote === 'string' && obj.confidenceNote.trim()
+          ? obj.confidenceNote.trim()
+          : undefined,
+    }
+    return proposal
+  }
+
+  if (obj.kind === 'activity') {
+    const typeName =
+      typeof obj.typeName === 'string' && obj.typeName.trim()
+        ? obj.typeName.trim()
+        : ''
+    const durationMin = toSafeNumber(obj.durationMin, 0)
+    if (!typeName || durationMin <= 0) return undefined
+
+    const burned = toSafeNumber(obj.caloriesBurned, 0)
+    const proposal: AiActivityRecordProposal = {
+      kind: 'activity',
+      typeName,
+      durationMin,
+      caloriesBurned: burned > 0 ? burned : undefined,
+      note:
+        typeof obj.note === 'string' && obj.note.trim()
+          ? obj.note.trim()
+          : undefined,
+    }
+    return proposal
+  }
+
+  return undefined
+}
+
+/**
+ * 解析 AI 回复中的 ```dailyfit-record ... ``` 代码块：
+ * 将原始 JSON 从正文剥离，返回干净的正文与结构化待确认卡片数据。
+ */
+export function parseDailyFitRecordFromReply(rawText: string): {
+  displayText: string
+  proposal?: AiRecordProposal
+} {
+  const blockRegex = /```dailyfit-record\s*([\s\S]*?)```/i
+  const match = rawText.match(blockRegex)
+  if (!match) {
+    return { displayText: rawText.trim() }
+  }
+
+  const jsonStr = match[1].trim()
+  let proposal: AiRecordProposal | undefined
+  try {
+    const parsed: unknown = JSON.parse(jsonStr)
+    proposal = normalizeProposal(parsed)
+  } catch {
+    proposal = undefined
+  }
+
+  const displayText = rawText.replace(blockRegex, '').trim()
+  return {
+    displayText:
+      displayText ||
+      (proposal
+        ? '已为你整理好估算记录卡片，请确认或微调数值后点击保存。'
+        : rawText.trim()),
+    proposal,
+  }
+}
+
 /**
  * 将最近 N 条（默认 12 条）本地聊天记录与本轮新消息组装为 Gemini contents 格式。
- * 历史消息仅传文本（避免重复发送多张大图拖慢请求），本轮新消息可附带压缩后的图片 base64。
  */
 export function buildGeminiContents(
   history: ChatMessage[],
