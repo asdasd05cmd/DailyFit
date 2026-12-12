@@ -1,0 +1,69 @@
+export type MealType = 'breakfast' | 'lunch' | 'dinner' | 'snack'
+
+export type FoodSource = 'ai_confirmed' | 'manual' | 'ai_estimated'
+
+/** 用户个人档案与每日营养/饮水目标 */
+export interface UserProfile {
+  id?: number
+  heightCm: number
+  currentWeightKg: number
+  targetWeightKg: number
+  dailyCalorieTarget: number
+  dailyProteinTargetG: number
+  dailyFatTargetG: number
+  dailyCarbsTargetG: number
+  dailyWaterTargetMl: number
+  updatedAt: number
+}
+
+/** 饮水记录（按次记录，按日期汇总） */
+export interface WaterLog {
+  id?: number
+  /** 日期字符串，格式 YYYY-MM-DD */
+  date: string
+  amountMl: number
+  createdAt: number
+}
+
+/** 每日打卡任务 */
+export interface DailyTask {
+  id?: number
+  /** 日期字符串，格式 YYYY-MM-DD */
+  date: string
+  title: string
+  completed: boolean
+  createdAt: number
+}
+
+/** 体重变化记录 */
+export interface WeightLog {
+  id?: number
+  /** 日期字符串，格式 YYYY-MM-DD */
+  date: string
+  weightKg: number
+  note?: string
+  createdAt: number
+}
+
+/** 饮食与热量营养记录 */
+export interface FoodLog {
+  id?: number
+  /** 日期字符串，格式 YYYY-MM-DD */
+  date: string
+  mealType: MealType
+  name: string
+  calories: number
+  proteinG: number
+  fatG: number
+  carbsG: number
+  source: FoodSource
+  createdAt: number
+}
+
+/** AI 助手长期记忆（饮食偏好、忌口、习惯等） */
+export interface AiMemory {
+  id?: number
+  category: string
+  content: string
+  updatedAt: number
+}

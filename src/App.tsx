@@ -1,6 +1,14 @@
+import { useEffect } from 'react'
 import { Activity } from 'lucide-react'
+import { ensureInitialData } from './db/dailyfitDb'
 
 function App() {
+  useEffect(() => {
+    void ensureInitialData().catch((error) => {
+      console.error('初始化 DailyFit 本地数据库失败:', error)
+    })
+  }, [])
+
   return (
     <main className="min-h-screen bg-[#090B0E] text-gray-100 flex items-center justify-center p-6">
       <div className="w-full max-w-md rounded-2xl bg-[#14181F] border border-white/10 p-8 shadow-2xl">
