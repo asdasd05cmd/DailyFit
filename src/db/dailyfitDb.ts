@@ -7,6 +7,7 @@ import type {
   WaterLog,
   WeightLog,
 } from '../types/dailyfit'
+import { getLocalDateString } from '../utils/date'
 
 export class DailyFitDB extends Dexie {
   userProfile!: EntityTable<UserProfile, 'id'>
@@ -34,11 +35,7 @@ export const db = new DailyFitDB()
 
 /** 获取本地日期字符串（YYYY-MM-DD），避免时区偏差 */
 export function getTodayDateString(): string {
-  const now = new Date()
-  const year = now.getFullYear()
-  const month = String(now.getMonth() + 1).padStart(2, '0')
-  const day = String(now.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
+  return getLocalDateString()
 }
 
 let initPromise: Promise<void> | null = null
@@ -135,6 +132,19 @@ export async function addWaterLog(
   })
 }
 
+/** 撤销指定日期（默认今天）最近一条饮水记录 */
+export async function undoLastWaterLog(
+  date: string = getTodayDateString(),
+): Promise<boolean> {
+  const logs = await db.waterLogs.where('date').equals(date).sortBy('createdAt')
+  const lastLog = logs[logs.length - 1]
+  if (!lastLog?.id) {
+    return false
+  }
+  await db.waterLogs.delete(lastLog.id)
+  return true
+}
+
 export async function getDailyTasksByDate(date: string): Promise<DailyTask[]> {
   return db.dailyTasks.where('date').equals(date).sortBy('createdAt')
 }
@@ -158,6 +168,10 @@ export async function toggleDailyTask(
   return db.dailyTasks.update(id, { completed })
 }
 
+export async function deleteDailyTask(id: number): Promise<void> {
+  await db.dailyTasks.delete(id)
+}
+
 export async function getWeightLogs(): Promise<WeightLog[]> {
   return db.weightLogs.orderBy('date').reverse().toArray()
 }
@@ -171,6 +185,30 @@ export async function addWeightLog(
     date,
     weightKg,
     note,
+    createdAt: Date.now(),
+  })
+}
+
+/** 按日期保存或更新体重记录（同一天仅保留一条最新记录） */
+export async function upsertWeightLogByDate(
+  weightKg: number,
+  note?: string,
+  date: string = getTodayDateString(),
+): Promise<number | undefined> {
+  const trimmedNote = note?.trim() ? note.trim() : undefined
+  const existing = await db.weightLogs.where('date').equals(date).first()
+  if (existing?.id !== undefined) {
+    await db.weightLogs.update(existing.id, {
+      weightKg,
+      note: trimmedNote,
+      createdAt: Date.now(),
+    })
+    return existing.id
+  }
+  return db.weightLogs.add({
+    date,
+    weightKg,
+    note: trimmedNote,
     createdAt: Date.now(),
   })
 }

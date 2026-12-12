@@ -1,8 +1,14 @@
-import { useEffect } from 'react'
-import { Activity } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Activity, LayoutDashboard, TrendingUp } from 'lucide-react'
 import { ensureInitialData } from './db/dailyfitDb'
+import { DashboardPage } from './pages/DashboardPage'
+import { ProgressPage } from './pages/ProgressPage'
+
+type ActiveTab = 'dashboard' | 'progress'
 
 function App() {
+  const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard')
+
   useEffect(() => {
     void ensureInitialData().catch((error) => {
       console.error('初始化 DailyFit 本地数据库失败:', error)
@@ -10,36 +16,57 @@ function App() {
   }, [])
 
   return (
-    <main className="min-h-screen bg-[#090B0E] text-gray-100 flex items-center justify-center p-6">
-      <div className="w-full max-w-md rounded-2xl bg-[#14181F] border border-white/10 p-8 shadow-2xl">
-        <div className="flex items-center justify-between gap-4 mb-6">
-          <div className="flex items-center justify-center w-11 h-11 rounded-xl bg-[#34D399]/15 text-[#34D399] border border-[#34D399]/30">
-            <Activity className="w-6 h-6" />
+    <div className="min-h-screen bg-[#090B0E] text-gray-100">
+      <header className="sticky top-0 z-20 border-b border-white/10 bg-[#090B0E]/90 backdrop-blur">
+        <div className="mx-auto flex max-w-4xl items-center justify-between px-4 sm:px-6 h-16">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#34D399]/15 text-[#34D399] border border-[#34D399]/30">
+              <Activity className="w-5 h-5" />
+            </div>
+            <span className="text-lg font-bold tracking-tight text-white">
+              Daily<span className="text-[#34D399]">Fit</span>
+            </span>
           </div>
-          <span className="inline-flex items-center rounded-full bg-[#3B82F6]/15 px-3 py-1 text-xs font-medium text-[#3B82F6] border border-[#3B82F6]/30">
-            Tailwind v4 · Lucide Ready
-          </span>
-        </div>
 
-        <h1 className="text-2xl font-bold tracking-tight text-[#34D399] mb-2">
-          DailyFit 样式验证页
-        </h1>
-        <p className="text-sm text-gray-400 leading-relaxed">
-          深色科技风基础样式与图标库已就绪。如果你看到深黑背景、深灰卡片、柔和荧光绿标题、蓝色标签与脉搏图标，说明 Tailwind CSS 与 lucide-react 均已正常生效。
-        </p>
-
-        <div className="mt-6 grid grid-cols-2 gap-3 text-xs">
-          <div className="flex items-center gap-2 rounded-lg bg-[#090B0E] px-3 py-2 border border-white/5">
-            <span className="h-2.5 w-2.5 rounded-full bg-[#34D399]" />
-            <span className="text-gray-300">主色 #34D399</span>
-          </div>
-          <div className="flex items-center gap-2 rounded-lg bg-[#090B0E] px-3 py-2 border border-white/5">
-            <span className="h-2.5 w-2.5 rounded-full bg-[#3B82F6]" />
-            <span className="text-gray-300">辅助色 #3B82F6</span>
-          </div>
+          <nav className="flex items-center gap-1.5 rounded-xl bg-[#14181F] p-1 border border-white/10">
+            <button
+              type="button"
+              onClick={() => setActiveTab('dashboard')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-medium transition cursor-pointer ${
+                activeTab === 'dashboard'
+                  ? 'bg-[#34D399]/20 text-[#34D399] border border-[#34D399]/35'
+                  : 'text-gray-400 hover:text-gray-200 border border-transparent'
+              }`}
+            >
+              <LayoutDashboard className="w-4 h-4" />
+              首页
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('progress')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-medium transition cursor-pointer ${
+                activeTab === 'progress'
+                  ? 'bg-[#34D399]/20 text-[#34D399] border border-[#34D399]/35'
+                  : 'text-gray-400 hover:text-gray-200 border border-transparent'
+              }`}
+            >
+              <TrendingUp className="w-4 h-4" />
+              趋势
+            </button>
+          </nav>
         </div>
-      </div>
-    </main>
+      </header>
+
+      <main className="mx-auto max-w-4xl px-4 sm:px-6 py-8">
+        {activeTab === 'dashboard' ? (
+          <DashboardPage
+            onNavigateToProgress={() => setActiveTab('progress')}
+          />
+        ) : (
+          <ProgressPage />
+        )}
+      </main>
+    </div>
   )
 }
 
